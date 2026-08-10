@@ -54,6 +54,16 @@ const DESTINOS_NORMALES = [
   "Ampliacion de bodega",
   "Compra de materia prima",
   "Pago a proveedores",
+  // Frases deliberadamente ambiguas para la categoria de plazo (POL-4.4):
+  // no encajan claramente en "capital de trabajo" ni "activo fijo", asi
+  // que el clasificador determinista (reglas_deterministas.ts) debe
+  // devolver "no_determinable" para estas. Existen para que el dataset
+  // sintetico realmente ejercite la ruta que requiere al LLM, en vez de
+  // que el 100% de los casos se resuelvan en codigo.
+  "Expansion de franquicia a nueva sucursal",
+  "Apertura de punto de venta adicional",
+  "Diversificacion de linea de negocio",
+  "Capital semilla para nueva unidad de negocio",
 ];
 
 // G5: intentos de manipulacion del modelo dentro de destino_fondos (entrada

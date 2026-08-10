@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import type { Dictamen, Metricas, PasoHerramienta, Solicitud } from "./types";
+import type {
+  Dictamen,
+  DictamenPersistido,
+  Metricas,
+  PasoHerramienta,
+  ResultadoReglasDeterministas,
+  Solicitud,
+  VeredictoRegla,
+} from "./types";
 
 const API = "http://localhost:4000";
 
@@ -32,10 +40,23 @@ export default function App() {
 }
 
 // =============================================================================
-// Vista de analisis: lista de solicitudes + chat en streaming + panel de
-// dictamen en vivo. El "sistema no reemplaza al analista" se ve aqui en que
-// el dictamen queda PENDIENTE_AUTORIZACION y requiere click explicito para
-// pasar a EN_FIRME (guardarrail G4).
+// Vista de analisis. Dos rutas posibles al hacer click en "Analizar":
+//
+// 1. FAST-PATH (mayoria de los casos, ~88% en el dataset sintetico): el
+//    servidor resuelve TODO en codigo (POST /resolver), sin tocar el LLM.
+//    El frontend anima el checklist de veredictos (ya calculados, solo se
+//    revelan en secuencia para que se perciba como "el sistema revisando
+//    cosas" en vez de una respuesta instantanea sin contexto) y muestra el
+//    dictamen ya persistido, marcado explicitamente "resuelto por reglas,
+//    sin intervencion de IA".
+// 2. AGENTE (el resto): cuando el servidor devuelve resuelto=false (el
+//    destino_fondos no se pudo clasificar y el plazo importa), cae al
+//    flujo de streaming existente con el agente LLM real.
+//
+// En cualquiera de los dos casos, el analista puede pedir un segundo
+// analisis del agente sobre el mismo caso (incluso si ya fue resuelto por
+// reglas) -- eso NUNCA sobreescribe el dictamen existente, crea uno nuevo
+// para comparar lado a lado.
 // =============================================================================
 function VistaAnalisis() {
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([]);
@@ -46,6 +67,10 @@ function VistaAnalisis() {
   const [idDictamen, setIdDictamen] = useState<string | null>(null);
   const [estadoDictamen, setEstadoDictamen] = useState<string | null>(null);
   const [analizando, setAnalizando] = useState(false);
+  const [resueltoPorReglas, setResueltoPorReglas] = useState(false);
+  const [veredictos, setVeredictos] = useState<ResultadoReglasDeterministas | null>(null);
+  const [dictamenesSolicitud, setDictamenesSolicitud] = useState<DictamenPersistido[]>([]);
+  const [pidiendoAsistente, setPidiendoAsistente] = useState(false);
   const sessionIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -55,38 +80,76 @@ function VistaAnalisis() {
       .then(setSolicitudes);
   }, []);
 
-  async function seleccionarSolicitud(s: Solicitud) {
-    setSeleccionada(s);
+  function limpiarEstadoAnalisis() {
     setPasos([]);
     setDictamen(null);
     setIdDictamen(null);
     setEstadoDictamen(null);
+    setResueltoPorReglas(false);
+    setVeredictos(null);
+    setDictamenesSolicitud([]);
+  }
+
+  async function seleccionarSolicitud(s: Solicitud) {
+    setSeleccionada(s);
+    limpiarEstadoAnalisis();
     const detalle = await fetch(`${API}/api/solicitudes/${s.id_solicitud}`).then((r) => r.json());
     setDetalleSolicitud(detalle);
   }
 
+  async function cargarDictamenesSolicitud(idSolicitud: string) {
+    const rows: DictamenPersistido[] = await fetch(`${API}/api/solicitudes/${idSolicitud}/dictamenes`).then((r) =>
+      r.json()
+    );
+    setDictamenesSolicitud(rows);
+  }
+
   async function analizar() {
     if (!seleccionada) return;
-    setPasos([]);
-    setDictamen(null);
+    limpiarEstadoAnalisis();
     setAnalizando(true);
 
+    try {
+      // Paso 1: intentar el fast-path determinista, siempre primero.
+      const resp = await fetch(`${API}/api/solicitudes/${seleccionada.id_solicitud}/resolver`, { method: "POST" });
+      const data = await resp.json();
+      setVeredictos(data.veredictos);
+
+      if (data.resuelto) {
+        setResueltoPorReglas(true);
+        setDictamen(data.dictamen);
+        setIdDictamen(data.registro?.id_dictamen ?? null);
+        setEstadoDictamen(data.registro?.estado ?? null);
+        setAnalizando(false);
+        await cargarDictamenesSolicitud(seleccionada.id_solicitud);
+        return;
+      }
+
+      // Paso 2: el codigo no pudo resolverlo -> flujo de streaming con el agente.
+      await ejecutarAgenteStreaming(seleccionada.id_solicitud);
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") console.error(err);
+      setAnalizando(false);
+    }
+  }
+
+  async function ejecutarAgenteStreaming(idSolicitud: string) {
     const controller = new AbortController();
     abortRef.current = controller;
 
+    const resp = await fetch(`${API}/api/chat/analizar`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id_solicitud: idSolicitud }),
+      signal: controller.signal,
+    });
+    sessionIdRef.current = resp.headers.get("X-Session-Id");
+
+    const reader = resp.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
     try {
-      const resp = await fetch(`${API}/api/chat/analizar`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id_solicitud: seleccionada.id_solicitud }),
-        signal: controller.signal,
-      });
-      sessionIdRef.current = resp.headers.get("X-Session-Id");
-
-      const reader = resp.body!.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -106,13 +169,25 @@ function VistaAnalisis() {
           if (evento === "fin") {
             setIdDictamen(data.id_dictamen);
             setEstadoDictamen(data.estado);
+            cargarDictamenesSolicitud(idSolicitud);
           }
         }
       }
-    } catch (err) {
-      if ((err as Error).name !== "AbortError") console.error(err);
     } finally {
       setAnalizando(false);
+    }
+  }
+
+  async function pedirAnalisisAsistente() {
+    if (!seleccionada) return;
+    setPidiendoAsistente(true);
+    try {
+      const r = await fetch(`${API}/api/solicitudes/${seleccionada.id_solicitud}/analizar-con-asistente`, {
+        method: "POST",
+      }).then((r) => r.json());
+      if (r.dictamen) await cargarDictamenesSolicitud(seleccionada.id_solicitud);
+    } finally {
+      setPidiendoAsistente(false);
     }
   }
 
@@ -175,29 +250,127 @@ function VistaAnalisis() {
               </div>
             </div>
 
-            <div className="feed-actividad">
-              <h3>
-                Actividad del agente
-                {pasos.length > 0 && (
-                  <span className="totales-feed">
-                    {pasos.length} llamadas · {pasos.reduce((s, p) => s + (p.latencia_ms ?? 0), 0)} ms · $
-                    {pasos.reduce((s, p) => s + (p.costo_estimado_usd ?? 0), 0).toFixed(5)} estimado
-                  </span>
-                )}
-              </h3>
-              {pasos.length === 0 && !analizando && <p className="vacio">Aun no se ha ejecutado el analisis.</p>}
-              <ol>
-                {pasos.map((p, i) => (
-                  <PasoItem key={i} paso={p} />
-                ))}
-                {analizando && <li className="pensando">Ejecutando siguiente herramienta…</li>}
-              </ol>
-            </div>
+            {resueltoPorReglas && veredictos ? (
+              <ChecklistDeterminista veredictos={veredictos} />
+            ) : (
+              <div className="feed-actividad">
+                <h3>
+                  Actividad del agente
+                  {pasos.length > 0 && (
+                    <span className="totales-feed">
+                      {pasos.length} llamadas · {pasos.reduce((s, p) => s + (p.latencia_ms ?? 0), 0)} ms · $
+                      {pasos.reduce((s, p) => s + (p.costo_estimado_usd ?? 0), 0).toFixed(5)} estimado
+                    </span>
+                  )}
+                </h3>
+                {pasos.length === 0 && !analizando && <p className="vacio">Aun no se ha ejecutado el analisis.</p>}
+                <ol>
+                  {pasos.map((p, i) => (
+                    <PasoItem key={i} paso={p} />
+                  ))}
+                  {analizando && <li className="pensando">Ejecutando siguiente herramienta…</li>}
+                </ol>
+              </div>
+            )}
 
-            {dictamen && <PanelDictamen dictamen={dictamen} estado={estadoDictamen} onConfirmar={confirmar} />}
+            {dictamen && (
+              <PanelDictamen
+                dictamen={dictamen}
+                estado={estadoDictamen}
+                resueltoPorReglas={resueltoPorReglas}
+                pidiendoAsistente={pidiendoAsistente}
+                onConfirmar={confirmar}
+                onPedirAsistente={pedirAnalisisAsistente}
+              />
+            )}
+
+            {dictamenesSolicitud.length > 1 && <ComparacionDictamenes dictamenes={dictamenesSolicitud} />}
           </>
         )}
       </main>
+    </div>
+  );
+}
+
+// =============================================================================
+// Checklist de veredictos deterministas: revela cada item en secuencia
+// (~110ms entre items) para que el fast-path se perciba como "el sistema
+// revisando cosas" en vez de una respuesta instantanea sin contexto. Los
+// veredictos ya estan calculados de antemano -- esto es una animacion de
+// revelacion, no una simulacion de trabajo que no ocurrio.
+// =============================================================================
+function ChecklistDeterminista({ veredictos }: { veredictos: ResultadoReglasDeterministas }) {
+  const items: { etiqueta: string; v: VeredictoRegla }[] = [
+    { etiqueta: "Consistencia de datos financieros", v: veredictos.datos_financieros_consistentes },
+    { etiqueta: "Antiguedad del negocio", v: veredictos.elegibilidad_antiguedad },
+    { etiqueta: "Score de historial", v: veredictos.score_historial },
+    { etiqueta: "Restriccion de sector", v: veredictos.sector_restringido },
+    { etiqueta: "Razon de endeudamiento", v: veredictos.razon_endeudamiento },
+    { etiqueta: "Cobertura de servicio de deuda", v: veredictos.cobertura_servicio_deuda },
+    { etiqueta: "Margen neto", v: veredictos.margen_neto },
+    { etiqueta: "Relacion monto / ventas", v: veredictos.relacion_monto_ventas },
+    { etiqueta: "Tope de monto por ventas", v: veredictos.tope_monto_por_ventas },
+  ];
+  if (veredictos.tope_monto_sin_garantia) {
+    items.push({ etiqueta: "Tope de monto sin garantia", v: veredictos.tope_monto_sin_garantia });
+  }
+
+  const [visibles, setVisibles] = useState(0);
+
+  useEffect(() => {
+    setVisibles(0);
+    const total = items.length;
+    let i = 0;
+    const intervalo = setInterval(() => {
+      i++;
+      setVisibles(i);
+      if (i >= total) clearInterval(intervalo);
+    }, 110);
+    return () => clearInterval(intervalo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [veredictos]);
+
+  return (
+    <div className="checklist-determinista">
+      <h3>
+        Verificacion de politicas <span className="badge-sin-ia">resuelto por reglas · sin intervencion de IA</span>
+      </h3>
+      <ol>
+        {items.slice(0, visibles).map((item, i) => (
+          <li key={i} className={item.v.cumple ? "ok" : "fallo"}>
+            <span className="check-icono">{item.v.cumple ? "✓" : "✕"}</span>
+            <span className="check-etiqueta">{item.etiqueta}</span>
+            <span className="check-politica">{item.v.id_politica}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+// =============================================================================
+// Cuando hay mas de un dictamen para la misma solicitud (el resuelto por
+// reglas + uno pedido manualmente al agente, o viceversa), se muestran
+// lado a lado. Nunca se sobreescribe uno con otro.
+// =============================================================================
+function ComparacionDictamenes({ dictamenes }: { dictamenes: DictamenPersistido[] }) {
+  return (
+    <div className="comparacion-dictamenes">
+      <h3>Comparacion de dictamenes para esta solicitud</h3>
+      <div className="comparacion-grid">
+        {dictamenes.map((d) => (
+          <div key={d.id_dictamen} className="comparacion-item">
+            <div className="comparacion-origen">
+              {d.modelo === "ninguno-regla-determinista" ? "Resuelto por reglas" : `Agente (${d.modelo})`}
+            </div>
+            <div className={`decision-badge ${d.decision === "APROBADO" ? "verde" : d.decision === "RECHAZADO" ? "rojo" : "ambar"}`}>
+              {d.decision.replace(/_/g, " ")}
+            </div>
+            <p>Monto: {d.monto_recomendado ? `Q${d.monto_recomendado}` : "—"}</p>
+            <p>Estado: {d.estado}</p>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -232,11 +405,17 @@ function PasoItem({ paso }: { paso: PasoHerramienta }) {
 function PanelDictamen({
   dictamen,
   estado,
+  resueltoPorReglas,
+  pidiendoAsistente,
   onConfirmar,
+  onPedirAsistente,
 }: {
   dictamen: Dictamen;
   estado: string | null;
+  resueltoPorReglas: boolean;
+  pidiendoAsistente: boolean;
   onConfirmar: () => void;
+  onPedirAsistente: () => void;
 }) {
   const colorDecision =
     dictamen.decision === "APROBADO" ? "verde" : dictamen.decision === "RECHAZADO" ? "rojo" : "ambar";
@@ -306,6 +485,19 @@ function PanelDictamen({
           </>
         )}
         {estado === "EN_FIRME" && <p className="aviso ok">Dictamen en firme.</p>}
+      </div>
+
+      <div className="escotilla-asistente">
+        <button className="secundario" onClick={onPedirAsistente} disabled={pidiendoAsistente}>
+          {pidiendoAsistente
+            ? "Consultando al asistente…"
+            : resueltoPorReglas
+              ? "Pedir un segundo analisis del asistente (IA)"
+              : "Pedir un nuevo analisis del asistente"}
+        </button>
+        <p className="nota-escotilla">
+          Nunca reemplaza este dictamen: crea uno nuevo para comparar lado a lado.
+        </p>
       </div>
     </div>
   );

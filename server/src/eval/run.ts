@@ -72,10 +72,11 @@ async function analizarConReintento(idSolicitud: string, intentosRestantes = 3):
   } catch (err) {
     const mensaje = (err as Error).message;
     const esRateLimit = mensaje.match(/"retryDelay":"(\d+)s"/);
-    const esNoDisponible = mensaje.includes("UNAVAILABLE") || mensaje.includes("high demand");
-    if (intentosRestantes > 0 && (esRateLimit || esNoDisponible)) {
+    const esTransitorio =
+      mensaje.includes("UNAVAILABLE") || mensaje.includes("high demand") || mensaje.includes('"code":500');
+    if (intentosRestantes > 0 && (esRateLimit || esTransitorio)) {
       const esperaMs = esRateLimit ? (Number(esRateLimit[1]) + 1) * 1000 : 10_000;
-      console.log(`  (${esRateLimit ? "limite de tasa" : "servicio no disponible"}, esperando ${esperaMs / 1000}s antes de reintentar...)`);
+      console.log(`  (${esRateLimit ? "limite de tasa" : "error transitorio del proveedor"}, esperando ${esperaMs / 1000}s antes de reintentar...)`);
       await esperar(esperaMs);
       return analizarConReintento(idSolicitud, intentosRestantes - 1);
     }

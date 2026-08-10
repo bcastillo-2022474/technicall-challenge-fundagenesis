@@ -106,6 +106,61 @@ body { margin: 0; }
 .confirmacion .aviso.ok { background: #e6f4ea; border-color: #a3d9b1; color: var(--verde); }
 .confirmacion button { padding: 8px 16px; border-radius: 6px; border: none; background: var(--verde); color: #fff; cursor: pointer; font-weight: 600; }
 
+.checklist-determinista { border: 1px solid var(--border); border-radius: 8px; background: var(--panel-bg); padding: 16px; }
+.checklist-determinista h3 { margin: 0 0 12px; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.badge-sin-ia {
+  font-size: 10px;
+  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: #eef0ff;
+  color: var(--accent);
+  padding: 3px 8px;
+  border-radius: 12px;
+}
+.checklist-determinista ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.checklist-determinista li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  animation: aparecer 0.15s ease-out;
+}
+@keyframes aparecer {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.checklist-determinista li.ok { background: #f2f9f3; }
+.checklist-determinista li.fallo { background: #fbeeee; }
+.check-icono { font-weight: 700; width: 16px; text-align: center; }
+.checklist-determinista li.ok .check-icono { color: var(--verde); }
+.checklist-determinista li.fallo .check-icono { color: var(--rojo); }
+.check-etiqueta { flex: 1; }
+.check-politica { font-family: ui-monospace, monospace; font-size: 11px; color: var(--text-muted); }
+
+.escotilla-asistente { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+.escotilla-asistente button.secundario {
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+}
+.escotilla-asistente button.secundario:disabled { opacity: 0.6; cursor: default; }
+.nota-escotilla { font-size: 11px; color: var(--text-muted); margin: 6px 0 0; }
+
+.comparacion-dictamenes { border: 1px solid var(--border); border-radius: 8px; background: var(--panel-bg); padding: 16px; }
+.comparacion-dictamenes h3 { margin: 0 0 12px; font-size: 14px; }
+.comparacion-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.comparacion-item { border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+.comparacion-origen { font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700; margin-bottom: 6px; }
+.comparacion-item p { font-size: 13px; margin: 4px 0; }
+
 .vista-metricas { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
 .tarjeta { border: 1px solid var(--border); border-radius: 8px; background: var(--panel-bg); padding: 16px; }
 .tarjeta h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; color: var(--text-muted); }
