@@ -75,19 +75,13 @@ export function resolverDeterministicamente(
     return construirDictamen(solicitud, indicadores, "RECHAZADO", null, null, citas, motivos, "BAJO", false);
   }
 
-  // 3. plazo_segun_destino en false (categoria conocida pero plazo excede
-  // el tope de esa categoria especifica) -> tambien rechazo.
-  if (veredictos.plazo_segun_destino.cumple === false) {
-    citar({
-      id_politica: veredictos.plazo_segun_destino.id_politica!,
-      seccion: veredictos.plazo_segun_destino.seccion!,
-      texto_literal: veredictos.plazo_segun_destino.texto_literal!,
-    });
-    motivos.push(`Rechazado por plazo: ${veredictos.plazo_segun_destino.detalle}`);
-    return construirDictamen(solicitud, indicadores, "RECHAZADO", null, null, citas, motivos, "BAJO", false);
-  }
+  // Nota: plazo_segun_destino solo puede ser true o null en esta version
+  // (nunca false) -- el codigo ya no clasifica destino_fondos, asi que no
+  // hay una categoria conocida contra la cual declarar el plazo invalido.
+  // Si cumple===null ya se abstuvo arriba (linea 46); si llegamos aqui,
+  // cumple===true por construccion.
 
-  // 4. Todo paso: APROBADO. Cita todos los veredictos que se verificaron
+  // 3. Todo paso: APROBADO. Cita todos los veredictos que se verificaron
   // (transparencia total del razonamiento, no solo el ultimo chequeo).
   for (const v of veredictosRelevantes(veredictos)) citar(v);
   if (veredictos.plazo_segun_destino.id_politica) {

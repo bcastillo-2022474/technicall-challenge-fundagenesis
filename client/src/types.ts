@@ -68,7 +68,6 @@ export type VeredictoRegla = {
 };
 
 export type VeredictoPlazoDestino = {
-  categoria: "capital_trabajo" | "activo_fijo" | "agropecuario_maquinaria" | "no_determinable";
   id_politica: string | null;
   seccion: string | null;
   texto_literal: string | null;

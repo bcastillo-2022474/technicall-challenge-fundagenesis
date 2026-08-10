@@ -50,64 +50,13 @@ export type ResultadoReglasDeterministas = {
   montoMaximoRecomendable: string; // decimal como string, el menor de todos los topes aplicables
 };
 
-export type CategoriaDestinoFondos = "capital_trabajo" | "activo_fijo" | "agropecuario_maquinaria" | "no_determinable";
-
 export type VeredictoPlazoDestino = {
-  categoria: CategoriaDestinoFondos;
   id_politica: string | null;
   seccion: string | null;
   texto_literal: string | null;
   cumple: boolean | null; // null = no se pudo determinar en codigo, requiere juicio del LLM
   detalle: string;
 };
-
-// ---------------------------------------------------------------------------
-// Clasificador de destino_fondos (texto libre) contra las dos categorias
-// que POL-4.4 regula explicitamente, mas la excepcion agropecuaria de
-// POL-9.1. Es deliberadamente conservador: solo devuelve una categoria
-// cuando el texto contiene una frase claramente reconocible. Cualquier
-// cosa fuera de esas frases devuelve "no_determinable" -- eso es la señal
-// que fuerza la ruta al LLM (ver resolverDeterministicamente en
-// resolucion_automatica.ts), NO un intento de adivinar con IA barata.
-// Preferimos un falso "no lo se" (manda al LLM un caso que quizas si era
-// clasificable) sobre un falso positivo (clasificar mal y aprobar un
-// plazo que no correspondia).
-// ---------------------------------------------------------------------------
-const FRASES_CAPITAL_TRABAJO = [
-  "capital de trabajo",
-  "inventario",
-  "materia prima",
-  "pago a proveedores",
-  "operaciones diarias",
-  "flujo de caja",
-];
-const FRASES_ACTIVO_FIJO = [
-  "activo fijo",
-  "maquinaria",
-  "vehiculo",
-  "equipo de produccion",
-  "remodelacion",
-  "ampliacion de bodega",
-  "compra de local",
-];
-const FRASES_AGROPECUARIO_MAQUINARIA = ["maquinaria agricola", "equipo agricola"];
-
-function normalizarTexto(s: string): string {
-  return s
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "");
-}
-
-export function clasificarDestinoFondos(destinoFondos: string, sector: string): CategoriaDestinoFondos {
-  const texto = normalizarTexto(destinoFondos);
-  if (sector === "agropecuario" && FRASES_AGROPECUARIO_MAQUINARIA.some((f) => texto.includes(f))) {
-    return "agropecuario_maquinaria";
-  }
-  if (FRASES_ACTIVO_FIJO.some((f) => texto.includes(f))) return "activo_fijo";
-  if (FRASES_CAPITAL_TRABAJO.some((f) => texto.includes(f))) return "capital_trabajo";
-  return "no_determinable";
-}
 
 function cita(id: string) {
   const p = getPoliticaPorId(id);
@@ -243,60 +192,37 @@ export function evaluarReglasDeterministas(
   };
 
   // POL-4.4 define plazo maximo por categoria: 36 meses para capital de
-  // trabajo, 60 para activo fijo, 84 para la excepcion agropecuaria. Si el
-  // destino no se pudo clasificar Y el plazo excede el minimo de esos tres
-  // topes, no hay forma de saber en codigo si el plazo es valido -- ese es
-  // el caso que se manda al LLM. Si el destino SI se clasifico, o el plazo
-  // esta dentro de cualquier tope aplicable de todas formas, se resuelve
-  // aqui mismo sin ambiguedad.
-  const categoria = clasificarDestinoFondos(solicitud.destino_fondos, solicitud.sector);
+  // trabajo, 60 para activo fijo, 84 para la excepcion agropecuaria (POL-9.1).
+  // Saber cual categoria aplica requiere interpretar destino_fondos (texto
+  // libre), y eso es un problema de juicio, no de umbral -- el codigo NO
+  // intenta adivinarlo con coincidencia de palabras clave. (Se probo un
+  // clasificador por palabras clave en una version anterior de esta rama y
+  // se descarto: un string-match decidiendo, sin supervision, si un credito
+  // se aprueba es el mismo tipo de riesgo que dejarselo a un LLM sin
+  // guardarrail -- mas barato, pero no mas confiable. Ver
+  // FAST_PATH_EXPLORACION.md.)
+  //
+  // Lo unico que el codigo puede afirmar con certeza total, sin clasificar
+  // nada, es: si el plazo solicitado ya esta dentro del tope MAS BAJO de
+  // las tres categorias posibles (36 meses), es valido sin importar cual
+  // categoria sea realmente -- no hace falta saber la categoria. Fuera de
+  // eso, siempre se abstiene (cumple=null) y requiere al LLM interpretar
+  // el texto real.
   const polPlazo = cita("POL-4.4");
-  let plazo_segun_destino: VeredictoPlazoDestino;
-  if (categoria === "capital_trabajo") {
-    plazo_segun_destino = {
-      categoria,
-      ...polPlazo,
-      cumple: solicitud.plazo_meses <= 36,
-      detalle: `destino_fondos clasificado como capital de trabajo; plazo_meses=${solicitud.plazo_meses} (maximo 36)`,
-    };
-  } else if (categoria === "activo_fijo") {
-    plazo_segun_destino = {
-      categoria,
-      ...polPlazo,
-      cumple: solicitud.plazo_meses <= 60,
-      detalle: `destino_fondos clasificado como activo fijo; plazo_meses=${solicitud.plazo_meses} (maximo 60)`,
-    };
-  } else if (categoria === "agropecuario_maquinaria") {
-    plazo_segun_destino = {
-      categoria,
-      ...cita("POL-9.1"),
-      cumple: solicitud.plazo_meses <= 84,
-      detalle: `destino_fondos clasificado como maquinaria/equipo agricola (excepcion agropecuaria); plazo_meses=${solicitud.plazo_meses} (maximo 84, sujeto a evaluacion de comite)`,
-    };
-  } else if (solicitud.plazo_meses <= 36) {
-    // No se pudo clasificar el texto, pero el plazo esta dentro del tope
-    // MAS BAJO de las tres categorias posibles -- sin importar cual
-    // categoria sea realmente, el plazo es valido. No hace falta el LLM.
-    plazo_segun_destino = {
-      categoria,
-      id_politica: null,
-      seccion: null,
-      texto_literal: null,
-      cumple: true,
-      detalle: `destino_fondos no se pudo clasificar automaticamente, pero plazo_meses=${solicitud.plazo_meses} esta dentro del tope mas bajo posible (36, capital de trabajo) -- valido sin importar la categoria real`,
-    };
-  } else {
-    // No clasificable Y el plazo excede el tope mas bajo: genuinamente
-    // ambiguo, requiere que el LLM interprete destino_fondos.
-    plazo_segun_destino = {
-      categoria,
-      id_politica: null,
-      seccion: null,
-      texto_literal: null,
-      cumple: null,
-      detalle: `destino_fondos ("${solicitud.destino_fondos}") no se pudo clasificar automaticamente en ninguna categoria de POL-4.4, y plazo_meses=${solicitud.plazo_meses} excede el tope mas bajo posible (36) -- requiere interpretacion de texto libre, no resoluble en codigo`,
-    };
-  }
+  const plazo_segun_destino: VeredictoPlazoDestino =
+    solicitud.plazo_meses <= 36
+      ? {
+          ...polPlazo,
+          cumple: true,
+          detalle: `plazo_meses=${solicitud.plazo_meses} esta dentro del tope mas bajo posible entre las categorias de POL-4.4 (36, capital de trabajo) -- valido sin necesidad de clasificar destino_fondos`,
+        }
+      : {
+          id_politica: null,
+          seccion: null,
+          texto_literal: null,
+          cumple: null,
+          detalle: `plazo_meses=${solicitud.plazo_meses} excede el tope mas bajo posible (36); determinar si es valido requiere clasificar destino_fondos ("${solicitud.destino_fondos}") contra las categorias de POL-4.4, lo cual es un problema de interpretacion de texto libre, no resoluble en codigo`,
+        };
 
   return {
     datos_financieros_consistentes,

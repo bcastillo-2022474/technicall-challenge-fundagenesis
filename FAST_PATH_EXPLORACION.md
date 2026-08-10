@@ -17,10 +17,12 @@ razón para invocar al LLM en esos casos sería estética, no funcional.
 
 ## Qué se implementó
 
-- `reglas_deterministas.ts`: se agregó `clasificarDestinoFondos()`
-  (clasificador léxico conservador de texto libre contra las categorías de
-  POL-4.4) y un veredicto `plazo_segun_destino` cuyo `cumple` puede ser
-  `null` — esa es la única señal que fuerza la ruta al LLM.
+- `reglas_deterministas.ts`: un veredicto `plazo_segun_destino` cuyo
+  `cumple` puede ser `null` — esa es la única señal que fuerza la ruta al
+  LLM. Se resuelve `true` únicamente cuando `plazo_meses <= 36` (el tope
+  más bajo de las tres categorías que define POL-4.4), sin necesidad de
+  saber a qué categoría pertenece la solicitud. Fuera de ese caso, siempre
+  es `null`: el código nunca intenta adivinar la categoría real.
 - `resolucion_automatica.ts` (nuevo): `resolverDeterministicamente()`
   intenta construir un `Dictamen` completo únicamente a partir de los
   veredictos. Si `plazo_segun_destino.cumple === null`, devuelve `null` sin
@@ -42,18 +44,45 @@ razón para invocar al LLM en esos casos sería estética, no funcional.
   botón secundario "pedir un segundo análisis del asistente" que nunca
   reemplaza el dictamen existente.
 
-## Resultado medido
+## Corrección a mitad de camino: se eliminó el clasificador léxico
 
-Sobre las 210 solicitudes sintéticas del dataset (`npm run seed`), con
-frases de `destino_fondos` deliberadamente ambiguas agregadas al generador
-para que el split sea representativo (no todas las frases sintéticas
-originales eran clasificables, lo cual habría dado un 100% falso):
+La primera versión de esta rama incluía `clasificarDestinoFondos()`, un
+clasificador por palabras clave (`texto.includes("maquinaria")`, etc.) que
+intentaba adivinar la categoría de POL-4.4 a partir del texto libre de
+`destino_fondos`, y usaba esa categoría para decidir el tope de plazo
+aplicable — incluyendo, en el caso feliz, aprobar automáticamente sin
+ningún tipo de revisión.
 
-**185/210 (88%) resueltos por código, 0 llamadas al LLM. 25/210 (12%)
-requieren el agente real**, exactamente los casos donde `destino_fondos`
-no encaja en ninguna categoría reconocible Y el plazo excede el tope más
-bajo posible (36 meses) — el caso genuinamente ambiguo, no una
-aproximación.
+Se identificó que esto violaba el principio central de todo el fast-path:
+una salida binaria (aprobar/rechazar) solo puede depender de cálculos
+binarios (comparaciones exactas, pertenencia a un enum fijo). Un string
+match sobre texto libre NO es un cálculo binario — es una heurística de
+interpretación, exactamente la misma categoría de riesgo que dejarle la
+decisión a un LLM, solo que más barata y sin el guardarraíl de citas
+verificables (G1) que sí tiene el camino con LLM. Aprobar un crédito real
+basándose en que la palabra "maquinaria" apareció en una frase es
+inaceptable si el estándar es "certeza total, no una aproximación".
+
+El clasificador se eliminó por completo. Ahora `plazo_segun_destino` solo
+puede resolverse en código cuando el plazo solicitado ya está dentro del
+tope MÁS BAJO de las tres categorías posibles (36 meses) — ahí no hace
+falta saber la categoría real, porque es válido sin importar cuál sea.
+Cualquier plazo mayor a 36 meses siempre requiere al LLM interpretar el
+texto real, sin excepción.
+
+## Resultado medido (tras la corrección)
+
+Sobre las 210 solicitudes sintéticas del dataset (`npm run seed`):
+
+**140/210 (67%) resueltos por código con certeza total, 0 llamadas al
+LLM. 70/210 (33%) requieren el agente real** (todo plazo > 36 meses, sin
+importar el destino declarado).
+
+Esto es un split más conservador que el 88/12 de la primera versión —
+y correcto: el número anterior incluía casos "resueltos" por una
+adivinanza de texto, no por certeza. El 67% actual es el límite real de lo
+que un corpus con reglas de plazo por categoría permite resolver sin
+interpretar texto libre.
 
 ## Decisiones de diseño explícitas
 
@@ -81,8 +110,18 @@ como "un agente inteligente trabajando activamente" (que es explícitamente
 lo que pide 5.3.8 / el tip de UX de las instrucciones) y empieza a sentirse
 más como un motor de reglas con IA decorativa para el resto. El checklist
 animado es un intento de mitigar eso, pero es una mitigación de diseño, no
-una resolución completa de la tensión — sigue siendo cierto que el agente
-real, con tool use genuino y razonamiento visible, solo aparece en ~12% de
-los casos con este dataset. Si el dataset real tuviera una proporción
-distinta de casos ambiguos, ese balance cambiaría, y vale la pena medirlo
-antes de adoptar esto como arquitectura definitiva.
+una resolución completa de la tensión.
+
+Tras eliminar el clasificador léxico, el balance real quedó en 67%
+código / 33% agente sobre este dataset — más equilibrado que el 88/12
+original, precisamente porque ya no se le permite al código "resolver"
+casos que en realidad requerían interpretar texto. Sigue siendo cierto que
+la proporción exacta depende de qué tan comunes sean en la práctica los
+plazos largos (>36 meses): un banco cuya cartera sea mayormente créditos
+cortos vería el fast-path dominar; uno con más financiamiento de largo
+plazo (activo fijo, expansión) vería al agente intervenir en una fracción
+mucho mayor. Vale la pena medirlo contra datos reales antes de adoptar
+esto como arquitectura definitiva — y, en cualquier caso, el principio que
+se mantiene fijo es que esa proporción debe ser una CONSECUENCIA del
+mérito real de cada caso, nunca un objetivo a optimizar bajando el
+estándar de qué cuenta como "resuelto".
