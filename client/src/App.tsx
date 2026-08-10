@@ -74,6 +74,13 @@ function VistaAnalisis() {
   const [errorAsistente, setErrorAsistente] = useState<string | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  // Referencia siempre actualizada al id de la solicitud seleccionada
+  // ahora mismo. Necesaria porque dentro de una funcion async, el valor de
+  // `seleccionada` (estado de React) queda "congelado" al momento en que
+  // esa funcion se creo -- no se puede usar `seleccionada` para detectar
+  // si el usuario cambio de solicitud MIENTRAS la peticion estaba en
+  // curso. Un ref si se lee en su valor mas reciente en cualquier momento.
+  const seleccionadaIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     fetch(`${API}/api/solicitudes`)
@@ -93,6 +100,7 @@ function VistaAnalisis() {
   }
 
   async function seleccionarSolicitud(s: Solicitud) {
+    seleccionadaIdRef.current = s.id_solicitud;
     setSeleccionada(s);
     limpiarEstadoAnalisis();
     const detalle = await fetch(`${API}/api/solicitudes/${s.id_solicitud}`).then((r) => r.json());
@@ -108,13 +116,22 @@ function VistaAnalisis() {
 
   async function analizar() {
     if (!seleccionada) return;
+    const idSolicitudDeEstaLlamada = seleccionada.id_solicitud;
     limpiarEstadoAnalisis();
     setAnalizando(true);
 
     try {
       // Paso 1: intentar el fast-path determinista, siempre primero.
-      const resp = await fetch(`${API}/api/solicitudes/${seleccionada.id_solicitud}/resolver`, { method: "POST" });
+      const resp = await fetch(`${API}/api/solicitudes/${idSolicitudDeEstaLlamada}/resolver`, { method: "POST" });
       const data = await resp.json();
+
+      // Si el analista ya selecciono otra solicitud mientras esta peticion
+      // estaba en curso, esta respuesta quedo obsoleta -- no pisar el
+      // estado de lo que se ve en pantalla ahora. Se compara contra el
+      // ref (siempre actualizado), NO contra `seleccionada` (que quedo
+      // congelado al valor que tenia cuando se creo esta funcion).
+      if (seleccionadaIdRef.current !== idSolicitudDeEstaLlamada) return;
+
       setVeredictos(data.veredictos);
 
       if (data.resuelto) {
@@ -123,12 +140,12 @@ function VistaAnalisis() {
         setIdDictamen(data.registro?.id_dictamen ?? null);
         setEstadoDictamen(data.registro?.estado ?? null);
         setAnalizando(false);
-        await cargarDictamenesSolicitud(seleccionada.id_solicitud);
+        await cargarDictamenesSolicitud(idSolicitudDeEstaLlamada);
         return;
       }
 
       // Paso 2: el codigo no pudo resolverlo -> flujo de streaming con el agente.
-      await ejecutarAgenteStreaming(seleccionada.id_solicitud);
+      await ejecutarAgenteStreaming(idSolicitudDeEstaLlamada);
     } catch (err) {
       if ((err as Error).name !== "AbortError") console.error(err);
       setAnalizando(false);
@@ -182,18 +199,28 @@ function VistaAnalisis() {
 
   async function pedirAnalisisAsistente() {
     if (!seleccionada) return;
+    const idSolicitudDeEstaLlamada = seleccionada.id_solicitud;
     setPidiendoAsistente(true);
     setErrorAsistente(null);
     try {
-      const resp = await fetch(`${API}/api/solicitudes/${seleccionada.id_solicitud}/analizar-con-asistente`, {
+      const resp = await fetch(`${API}/api/solicitudes/${idSolicitudDeEstaLlamada}/analizar-con-asistente`, {
         method: "POST",
       });
       const r = await resp.json();
+
+      // Si el analista selecciono otra solicitud mientras esta peticion
+      // estaba en curso, esta respuesta (exitosa o de error) ya no
+      // corresponde a lo que se ve en pantalla -- se descarta por
+      // completo en vez de pisar el estado de la solicitud actualmente
+      // seleccionada. Se compara contra el ref, no contra `seleccionada`
+      // (congelado al valor de cuando se creo esta funcion).
+      if (seleccionadaIdRef.current !== idSolicitudDeEstaLlamada) return;
+
       if (!resp.ok || !r.dictamen) {
         setErrorAsistente(r.error ?? `El asistente no pudo completar el analisis (HTTP ${resp.status}).`);
         return;
       }
-      await cargarDictamenesSolicitud(seleccionada.id_solicitud);
+      await cargarDictamenesSolicitud(idSolicitudDeEstaLlamada);
     } catch (err) {
       setErrorAsistente(`No se pudo contactar al servidor: ${(err as Error).message}`);
     } finally {
