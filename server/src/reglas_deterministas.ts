@@ -96,11 +96,27 @@ export function evaluarReglasDeterministas(
     detalle: `pasivos_totales=Q${pasivos.toFixed(2)} vs activos_totales=Q${activos.toFixed(2)}; utilidad_neta=Q${utilidad.toFixed(2)} vs ventas_anuales=Q${ventas.toFixed(2)} (ambas inconsistencias invalidan el analisis automatizado, sin excepcion posible)`,
   };
 
-  const elegibilidad_antiguedad: VeredictoRegla = {
-    ...cita("POL-1.2"),
-    cumple: solicitud.meses_operacion >= 24,
-    detalle: `meses_operacion=${solicitud.meses_operacion} (minimo 24, salvo excepcion agropecuaria POL-1.5 o veto absoluto POL-1.8 si < 6)`,
-  };
+  // Precedencia entre reglas de antiguedad: POL-1.8 es un veto absoluto
+  // (< 6 meses, sin excepcion posible) que subsume a POL-1.2 (< 24 meses,
+  // regla general) siempre que ambas apliquen -- cualquier solicitud con
+  // menos de 6 meses tambien tiene menos de 24. Cuando ambas son ciertas,
+  // se cita la mas especifica (POL-1.8), no la general, del mismo modo que
+  // se elige la excepcion mas especifica para razon de endeudamiento mas
+  // abajo. Citar solo la regla general en ese caso es una respuesta
+  // correcta pero incompleta -- el motivo real y mas fuerte del rechazo es
+  // el veto absoluto, no el minimo general.
+  const elegibilidad_antiguedad: VeredictoRegla =
+    solicitud.meses_operacion < 6
+      ? {
+          ...cita("POL-1.8"),
+          cumple: false,
+          detalle: `meses_operacion=${solicitud.meses_operacion} esta por debajo del veto absoluto de 6 meses (POL-1.8, sin excepcion aplicable) -- esta es la causa controlante del rechazo, mas especifica que el minimo general de POL-1.2`,
+        }
+      : {
+          ...cita("POL-1.2"),
+          cumple: solicitud.meses_operacion >= 24,
+          detalle: `meses_operacion=${solicitud.meses_operacion} (minimo 24, salvo excepcion agropecuaria POL-1.5)`,
+        };
 
   const score_historial: VeredictoRegla = {
     ...cita("POL-3.4"),
