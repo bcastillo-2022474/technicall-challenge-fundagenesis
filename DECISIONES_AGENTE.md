@@ -273,3 +273,31 @@ La lección que deja la serie completa: cada vez que el LLM tenía que
 decisión era una oportunidad de fallo evitable. Mover esas decisiones de
 "el LLM decide" a "el código ya lo resolvió" no solo es más barato — es
 estrictamente más confiable.
+
+## Postscript — un bug real encontrado al verificar el ahorro, no al asumirlo
+
+Después de la Fase 3.5, la pregunta obvia era "¿esto realmente ahorra
+dinero al proveedor?". En vez de asumir que sí porque son menos llamadas,
+se corrió un análisis real contra el servidor y se leyó la tabla
+`eventos_observabilidad`. Los tres pasos precalculados (`obtener_solicitud`,
+`calcular_indicadores`, `evaluar_reglas_deterministas`) seguían apareciendo
+con tokens y costo estimado *distintos de cero* — un bug real:
+`index.ts` llamaba `estimarTokensYCosto` sobre CUALQUIER paso, sin
+distinguir si ese paso hizo una llamada real al proveedor o fue una
+función local. Como `evaluar_reglas_deterministas` devuelve un objeto JSON
+grande (10 veredictos con texto de política completo), la heurística de
+"tokens ≈ caracteres / 4" le asignaba un costo estimado de ~$0.0029 a algo
+que en realidad costó $0 — de hecho, el paso individual más caro de todo
+el registro, por un paso que nunca tocó la red.
+
+Se corrigió marcando esos pasos como no facturables en `index.ts` (se
+identifican por el sufijo `"(precalculado, inyectado en contexto)"` que
+`agente.ts` ya les pone) y se volvió a correr el análisis: la tabla ahora
+muestra `0` en tokens/costo/latencia para esos tres pasos, y el costo real
+del análisis completo (dominado por las llamadas genuinas a
+`buscar_politica` y `emitir_dictamen`) bajó de ~$0.0073 estimados
+(con el bug) a ~$0.0037 reales (corregido) en la misma solicitud de
+prueba. La lección aquí es más chica que la del cuerpo del documento pero
+igual de aplicable: no basta con razonar "esto debería costar menos", hay
+que leer el dato real y estar dispuesto a encontrar que el propio código de
+medición tiene un error.
