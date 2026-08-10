@@ -2,14 +2,19 @@ import Decimal from "decimal.js";
 import { db } from "./db.js";
 import { calcularIndicadores } from "./indicadores.js";
 import { buscarPoliticaSemantica, citaEsVerificable } from "./politicas.js";
+import { evaluarReglasDeterministas, type ResultadoReglasDeterministas } from "./reglas_deterministas.js";
 import type { Dictamen, Solicitud, Indicadores, FragmentoPolitica } from "./types.js";
 import { DictamenSchema } from "./types.js";
 
 // ---------------------------------------------------------------------------
-// Las 5 herramientas exigidas en 5.3.3, cada una como una funcion simple con
-// entrada/salida explicitas. Este archivo ES el contrato de herramientas del
-// agente: cualquier framework de agentes (o el bucle propio de eval/run.ts)
-// llama exactamente estas funciones, nada mas.
+// Las 5 herramientas exigidas en 5.3.3, mas una sexta (evaluar_reglas_deterministas,
+// ver DECISIONES_AGENTE.md Fase 3) que no reemplaza ninguna de las 5: les
+// suma una capa de hechos ya resueltos en codigo para que el LLM no tenga
+// que "descubrir" con buscar_politica algo que es una comparacion numerica
+// contra un umbral fijo. Cada funcion es simple con entrada/salida
+// explicitas. Este archivo ES el contrato de herramientas del agente:
+// cualquier framework de agentes (o el bucle propio de eval/run.ts) llama
+// exactamente estas funciones, nada mas.
 // ---------------------------------------------------------------------------
 
 export function obtener_solicitud(id_solicitud: string): Solicitud | null {
@@ -53,6 +58,21 @@ export function calcular_indicadores(id_solicitud: string): Indicadores | null {
 
 export function buscar_politica(consulta: string, top_k = 5): Promise<FragmentoPolitica[]> {
   return buscarPoliticaSemantica(consulta, top_k);
+}
+
+/**
+ * Herramienta 6, adicional a las 5 exigidas por 5.3.3. Evalua en codigo
+ * (no en el LLM) cada politica de tipo umbral/pertenencia-a-conjunto del
+ * corpus contra los datos reales de la solicitud, y devuelve un veredicto
+ * ya resuelto con su cita adjunta. Ver reglas_deterministas.ts y
+ * DECISIONES_AGENTE.md (Fase 3) para el razonamiento completo de por que
+ * existe esta herramienta.
+ */
+export function evaluar_reglas_deterministas(id_solicitud: string): ResultadoReglasDeterministas | null {
+  const solicitud = obtener_solicitud(id_solicitud);
+  const indicadores = calcular_indicadores(id_solicitud);
+  if (!solicitud || !indicadores) return null;
+  return evaluarReglasDeterministas(solicitud, indicadores);
 }
 
 export type ConfirmacionRegistro = {
