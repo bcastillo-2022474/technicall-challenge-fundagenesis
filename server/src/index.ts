@@ -61,9 +61,20 @@ app.post("/api/chat/analizar", async (req, res) => {
   try {
     const resultado = await analizarYRegistrarSolicitud(id_solicitud, session_id, (paso) => {
       const ahora = Date.now();
-      const latencia_ms = ahora - ultimoPaso; // tiempo real hasta este paso, incluye la llamada al LLM
+      const latenciaTranscurrida = ahora - ultimoPaso;
       ultimoPaso = ahora;
-      const { tokens_entrada, tokens_salida, costo_estimado_usd } = estimarTokensYCosto(paso.argumentos, paso.resultado);
+
+      // Los pasos marcados "precalculado, inyectado en contexto" (ver
+      // agente.ts) son llamadas a funciones locales, NO al proveedor de
+      // LLM -- no cuestan tokens, costo, ni latencia de red real. Sin este
+      // chequeo, estimarTokensYCosto fabricaria un costo falso basado
+      // solo en el tamaño del JSON, aunque no se hizo ninguna llamada.
+      const esLlamadaRealAlProveedor = !paso.herramienta.includes("(precalculado");
+      const { tokens_entrada, tokens_salida, costo_estimado_usd } = esLlamadaRealAlProveedor
+        ? estimarTokensYCosto(paso.argumentos, paso.resultado)
+        : { tokens_entrada: 0, tokens_salida: 0, costo_estimado_usd: 0 };
+      const latencia_ms = esLlamadaRealAlProveedor ? latenciaTranscurrida : 0;
+
       registrarEvento({
         session_id,
         id_solicitud,
