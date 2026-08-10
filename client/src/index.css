@@ -153,6 +153,25 @@ body { margin: 0; }
 }
 .escotilla-asistente button.secundario:disabled { opacity: 0.6; cursor: default; }
 .nota-escotilla { font-size: 11px; color: var(--text-muted); margin: 6px 0 0; }
+.error-escotilla {
+  font-size: 12px;
+  color: var(--rojo);
+  background: #fbeaea;
+  border: 1px solid #f0b8b8;
+  border-radius: 6px;
+  padding: 8px;
+  margin: 8px 0 0;
+}
+.error-escotilla button.reintentar {
+  border: none;
+  background: none;
+  color: var(--rojo);
+  text-decoration: underline;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12px;
+  padding: 0;
+}
 
 .comparacion-dictamenes { border: 1px solid var(--border); border-radius: 8px; background: var(--panel-bg); padding: 16px; }
 .comparacion-dictamenes h3 { margin: 0 0 12px; font-size: 14px; }

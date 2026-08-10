@@ -71,6 +71,7 @@ function VistaAnalisis() {
   const [veredictos, setVeredictos] = useState<ResultadoReglasDeterministas | null>(null);
   const [dictamenesSolicitud, setDictamenesSolicitud] = useState<DictamenPersistido[]>([]);
   const [pidiendoAsistente, setPidiendoAsistente] = useState(false);
+  const [errorAsistente, setErrorAsistente] = useState<string | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -88,6 +89,7 @@ function VistaAnalisis() {
     setResueltoPorReglas(false);
     setVeredictos(null);
     setDictamenesSolicitud([]);
+    setErrorAsistente(null);
   }
 
   async function seleccionarSolicitud(s: Solicitud) {
@@ -181,11 +183,19 @@ function VistaAnalisis() {
   async function pedirAnalisisAsistente() {
     if (!seleccionada) return;
     setPidiendoAsistente(true);
+    setErrorAsistente(null);
     try {
-      const r = await fetch(`${API}/api/solicitudes/${seleccionada.id_solicitud}/analizar-con-asistente`, {
+      const resp = await fetch(`${API}/api/solicitudes/${seleccionada.id_solicitud}/analizar-con-asistente`, {
         method: "POST",
-      }).then((r) => r.json());
-      if (r.dictamen) await cargarDictamenesSolicitud(seleccionada.id_solicitud);
+      });
+      const r = await resp.json();
+      if (!resp.ok || !r.dictamen) {
+        setErrorAsistente(r.error ?? `El asistente no pudo completar el analisis (HTTP ${resp.status}).`);
+        return;
+      }
+      await cargarDictamenesSolicitud(seleccionada.id_solicitud);
+    } catch (err) {
+      setErrorAsistente(`No se pudo contactar al servidor: ${(err as Error).message}`);
     } finally {
       setPidiendoAsistente(false);
     }
@@ -279,6 +289,7 @@ function VistaAnalisis() {
                 estado={estadoDictamen}
                 resueltoPorReglas={resueltoPorReglas}
                 pidiendoAsistente={pidiendoAsistente}
+                errorAsistente={errorAsistente}
                 onConfirmar={confirmar}
                 onPedirAsistente={pedirAnalisisAsistente}
               />
@@ -407,6 +418,7 @@ function PanelDictamen({
   estado,
   resueltoPorReglas,
   pidiendoAsistente,
+  errorAsistente,
   onConfirmar,
   onPedirAsistente,
 }: {
@@ -414,6 +426,7 @@ function PanelDictamen({
   estado: string | null;
   resueltoPorReglas: boolean;
   pidiendoAsistente: boolean;
+  errorAsistente: string | null;
   onConfirmar: () => void;
   onPedirAsistente: () => void;
 }) {
@@ -498,6 +511,14 @@ function PanelDictamen({
         <p className="nota-escotilla">
           Nunca reemplaza este dictamen: crea uno nuevo para comparar lado a lado.
         </p>
+        {errorAsistente && (
+          <p className="error-escotilla">
+            No se pudo completar el segundo analisis: {errorAsistente}{" "}
+            <button className="reintentar" onClick={onPedirAsistente}>
+              Reintentar
+            </button>
+          </p>
+        )}
       </div>
     </div>
   );
