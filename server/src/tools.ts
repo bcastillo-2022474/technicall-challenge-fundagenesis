@@ -1,7 +1,7 @@
 import Decimal from "decimal.js";
 import { db } from "./db.js";
 import { calcularIndicadores } from "./indicadores.js";
-import { buscarPolitica, citaEsVerificable } from "./politicas.js";
+import { buscarPoliticaSemantica, citaEsVerificable } from "./politicas.js";
 import type { Dictamen, Solicitud, Indicadores, FragmentoPolitica } from "./types.js";
 import { DictamenSchema } from "./types.js";
 
@@ -51,8 +51,8 @@ export function calcular_indicadores(id_solicitud: string): Indicadores | null {
   };
 }
 
-export function buscar_politica(consulta: string, top_k = 5): FragmentoPolitica[] {
-  return buscarPolitica(consulta, top_k);
+export function buscar_politica(consulta: string, top_k = 5): Promise<FragmentoPolitica[]> {
+  return buscarPoliticaSemantica(consulta, top_k);
 }
 
 export type ConfirmacionRegistro = {

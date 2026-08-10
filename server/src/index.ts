@@ -36,7 +36,7 @@ app.get("/api/solicitudes/:id", (req, res) => {
 // gratis; ver README/cuestionario 3.1 para la justificacion completa.
 const streamsActivos = new Map<string, { cancelado: boolean }>();
 
-app.post("/api/chat/analizar", (req, res) => {
+app.post("/api/chat/analizar", async (req, res) => {
   const { id_solicitud } = req.body as { id_solicitud: string };
   const session_id = uuid();
 
@@ -50,18 +50,20 @@ app.post("/api/chat/analizar", (req, res) => {
   streamsActivos.set(session_id, estadoStream);
 
   function enviar(evento: string, data: unknown) {
+    if (estadoStream.cancelado) return; // cliente cancelo: dejamos de emitir eventos restantes
     res.write(`event: ${evento}\n`);
     res.write(`data: ${JSON.stringify(data)}\n\n`);
   }
 
   enviar("sesion", { session_id, prompt_version: PROMPT_VERSION, modelo: MODELO });
 
+  let ultimoPaso = Date.now();
   try {
-    const resultado = analizarYRegistrarSolicitud(id_solicitud, session_id, (paso) => {
-      if (estadoStream.cancelado) return; // cliente cancelo: dejamos de emitir, pero el registro ya hecho en DB no se deshace (ver README)
-      const inicio = Date.now();
+    const resultado = await analizarYRegistrarSolicitud(id_solicitud, session_id, (paso) => {
+      const ahora = Date.now();
+      const latencia_ms = ahora - ultimoPaso; // tiempo real hasta este paso, incluye la llamada al LLM
+      ultimoPaso = ahora;
       const { tokens_entrada, tokens_salida, costo_estimado_usd } = estimarTokensYCosto(paso.argumentos, paso.resultado);
-      const latencia_ms = Date.now() - inicio + 5; // simulado: sin llamada real a LLM
       registrarEvento({
         session_id,
         id_solicitud,
@@ -75,13 +77,11 @@ app.post("/api/chat/analizar", (req, res) => {
         latencia_ms,
         costo_estimado_usd,
       });
-      enviar("paso_herramienta", paso);
+      enviar("paso_herramienta", { ...paso, tokens_entrada, tokens_salida, latencia_ms, costo_estimado_usd });
     });
 
-    if (!estadoStream.cancelado) {
-      enviar("dictamen_final", resultado.dictamen);
-      enviar("fin", { estado: resultado.registro.estado, id_dictamen: resultado.registro.id_dictamen });
-    }
+    enviar("dictamen_final", resultado.dictamen);
+    enviar("fin", { estado: resultado.registro.estado, id_dictamen: resultado.registro.id_dictamen });
   } catch (err) {
     enviar("error", { mensaje: (err as Error).message });
   } finally {

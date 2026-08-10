@@ -176,7 +176,15 @@ function VistaAnalisis() {
             </div>
 
             <div className="feed-actividad">
-              <h3>Actividad del agente</h3>
+              <h3>
+                Actividad del agente
+                {pasos.length > 0 && (
+                  <span className="totales-feed">
+                    {pasos.length} llamadas · {pasos.reduce((s, p) => s + (p.latencia_ms ?? 0), 0)} ms · $
+                    {pasos.reduce((s, p) => s + (p.costo_estimado_usd ?? 0), 0).toFixed(5)} estimado
+                  </span>
+                )}
+              </h3>
               {pasos.length === 0 && !analizando && <p className="vacio">Aun no se ha ejecutado el analisis.</p>}
               <ol>
                 {pasos.map((p, i) => (
@@ -200,7 +208,12 @@ function PasoItem({ paso }: { paso: PasoHerramienta }) {
     <li>
       <button className="paso-toggle" onClick={() => setAbierto((v) => !v)}>
         <code>{paso.herramienta}</code>
-        <span>{abierto ? "ocultar" : "ver detalle"}</span>
+        <span className="paso-metricas">
+          {paso.latencia_ms !== undefined && `${paso.latencia_ms} ms`}
+          {paso.costo_estimado_usd !== undefined && ` · $${paso.costo_estimado_usd.toFixed(5)}`}
+          {" · "}
+          {abierto ? "ocultar" : "ver detalle"}
+        </span>
       </button>
       {abierto && (
         <pre className="paso-detalle">

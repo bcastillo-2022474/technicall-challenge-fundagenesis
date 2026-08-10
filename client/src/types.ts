@@ -42,6 +42,10 @@ export type PasoHerramienta = {
   herramienta: string;
   argumentos: unknown;
   resultado: unknown;
+  tokens_entrada?: number;
+  tokens_salida?: number;
+  latencia_ms?: number;
+  costo_estimado_usd?: number;
 };
 
 export type Metricas = {

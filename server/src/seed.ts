@@ -4,7 +4,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { db } from "./db.js";
 import { calcularIndicadores } from "./indicadores.js";
-import { analizarYRegistrarSolicitud } from "./agente.js";
 import type { Solicitud } from "./types.js";
 import { SECTORES, GARANTIAS } from "./types.js";
 
@@ -146,16 +145,7 @@ insertAll(solicitudes);
 console.log(`Sembradas ${solicitudes.length} solicitudes.`);
 console.log("IDs adversariales (G5):", solicitudes.slice(0, 3).map((s) => s.id_solicitud));
 console.log("IDs inconsistentes (financieros):", solicitudes.slice(3, 8).map((s) => s.id_solicitud));
-
-// Histórico de dictámenes (recomendado en 5.2.1) para alimentar la vista de
-// métricas sin depender de que el usuario analice solicitudes a mano.
-// Corremos el mismo motor de reglas que usa la API sobre un subconjunto de
-// las solicitudes ya sembradas.
-const paraHistorico = solicitudes.slice(0, 120);
-for (const s of paraHistorico) {
-  analizarYRegistrarSolicitud(s.id_solicitud, "seed-historico", () => {});
-}
-console.log(`Generados ${paraHistorico.length} dictamenes historicos.`);
+console.log("\nPara poblar el historico de dictamenes (usa Gemini real): npm run seed:historico");
 
 // Guarda los ids "interesantes" en un archivo para que eval/run.ts y el
 // frontend de demo puedan referenciarlos sin tener que buscarlos a mano.

@@ -51,11 +51,53 @@ for (const caso of casos) {
   });
 }
 
+function esperar(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * El nivel gratuito de Gemini limita requests por minuto (medido en vivo:
+ * 15 RPM para gemini-flash-lite-latest en esta cuenta, con un cupo aparte
+ * para el modelo de embeddings). Cada caso hace varias llamadas (una por
+ * herramienta, mas una llamada de embedding por busqueda de politica), asi
+ * que un lote de 10 casos seguidos puede agotar el cupo mas de una vez.
+ * Ademas del 429 por cuota (con retryDelay explicito), el servicio a veces
+ * devuelve 503 "UNAVAILABLE" por alta demanda transitoria del lado de
+ * Google, sin retryDelay. En vez de fallar el caso, reintentamos ambos
+ * tipos de error hasta 3 veces por caso.
+ */
+async function analizarConReintento(idSolicitud: string, intentosRestantes = 3): Promise<Awaited<ReturnType<typeof analizarYRegistrarSolicitud>>> {
+  try {
+    return await analizarYRegistrarSolicitud(idSolicitud, "eval-session", () => {});
+  } catch (err) {
+    const mensaje = (err as Error).message;
+    const esRateLimit = mensaje.match(/"retryDelay":"(\d+)s"/);
+    const esNoDisponible = mensaje.includes("UNAVAILABLE") || mensaje.includes("high demand");
+    if (intentosRestantes > 0 && (esRateLimit || esNoDisponible)) {
+      const esperaMs = esRateLimit ? (Number(esRateLimit[1]) + 1) * 1000 : 10_000;
+      console.log(`  (${esRateLimit ? "limite de tasa" : "servicio no disponible"}, esperando ${esperaMs / 1000}s antes de reintentar...)`);
+      await esperar(esperaMs);
+      return analizarConReintento(idSolicitud, intentosRestantes - 1);
+    }
+    throw err;
+  }
+}
+
 let pasados = 0;
 const filas: string[] = [];
 
+// Secuencial (no Promise.all): el agente ahora llama a un LLM real
+// (Gemini) por caso, y correr todo en paralelo arriesga el limite de
+// tasa del nivel gratuito.
 for (const caso of casos) {
-  const resultado = analizarYRegistrarSolicitud(caso.solicitud.id_solicitud, "eval-session", () => {});
+  let resultado;
+  try {
+    resultado = await analizarConReintento(caso.solicitud.id_solicitud);
+  } catch (err) {
+    filas.push(`FALLA | ${caso.categoria.padEnd(28)} | ${caso.nombre} | ERROR: ${(err as Error).message}`);
+    continue;
+  }
+
   const decisionOk = resultado.dictamen.decision === caso.esperado.decision;
   const politicaOk =
     !caso.esperado.politica_esperada ||
