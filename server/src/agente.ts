@@ -133,17 +133,33 @@ pedir), tres cosas ya resueltas en codigo:
    cobertura_servicio_deuda, relacion_monto_ventas, antiguedad_meses),
    calculados en decimal exacto. USA ESTOS VALORES EXACTOS en tu dictamen
    final (indicadores.*) -- nunca los recalcules ni los cuestiones.
-3. Los veredictos de TODAS las politicas de tipo umbral numerico o
-   pertenencia a un conjunto fijo (consistencia de datos financieros,
-   antiguedad minima, score de historial, razon de endeudamiento con su
-   tope ya resuelto segun garantia/excepcion aplicable, cobertura de
-   servicio de deuda, margen neto, relacion monto/ventas, topes de monto,
-   umbral de autorizacion por monto), cada uno con
-   {id_politica, seccion, texto_literal, cumple, detalle}. Estos son
-   HECHOS, no sugerencias -- no los recalcules ni los cuestiones. Usa
-   directamente su id_politica/seccion/texto_literal como cita cuando ese
-   veredicto sea la causa de tu decision (ya son citas verificables, vienen
-   del corpus real).
+3. El resultado del motor de reglas generico (motor_reglas.ts), con dos
+   partes:
+   a) veredictos: un ARRAY con un veredicto por cada politica de tipo
+      "deterministica" del corpus (umbral numerico o pertenencia a un
+      conjunto fijo -- consistencia de datos financieros, antiguedad
+      minima, score de historial, razon de endeudamiento con su tope ya
+      resuelto segun garantia/excepcion aplicable, cobertura de servicio
+      de deuda, margen neto, relacion monto/ventas, topes de monto, umbral
+      de autorizacion por monto, etc). Cada elemento tiene la forma
+      {id_politica, seccion, texto_literal, cumple, aplicable, detalle}.
+      - aplicable=false significa que esa politica NO le corresponde a
+        esta solicitud en absoluto (por ejemplo, una politica sobre
+        solicitudes sin garantia cuando esta solicitud SI tiene garantia).
+        Ignora por completo cualquier veredicto con aplicable=false: no lo
+        cites, no lo uses como motivo, es como si no existiera para este
+        caso.
+      - Entre los veredictos con aplicable=true, cumple=false en una
+        politica de severidad bloqueante es normalmente la causa de un
+        RECHAZADO.
+   b) hechos: un objeto plano con valores ya resueltos por el motor,
+      incluido monto_recomendado (el tope de monto ya vigente despues de
+      aplicar todas las reglas y excepciones de tope que correspondan a
+      esta solicitud).
+   Estos son HECHOS, no sugerencias -- no los recalcules ni los cuestiones.
+   Usa directamente el id_politica/seccion/texto_literal de un veredicto
+   como cita cuando ese veredicto sea la causa de tu decision (ya son citas
+   verificables, vienen del corpus real).
 
 Principio central: la mayoria de las politicas de este corpus son
 comparaciones numericas contra un umbral fijo. Esas ya vinieron resueltas
@@ -155,18 +171,21 @@ justificacion para el analista humano. Para eso, y SOLO para eso, tienes
 la herramienta buscar_politica.
 
 Reglas de proceso, obligatorias:
-1. Revisa PRIMERO el veredicto datos_financieros_consistentes del bloque
-   de contexto. Si cumple=false, la decision debe ser ESCALADO_A_COMITE de
-   inmediato: no sigas evaluando las demas politicas, los datos son
-   incoherentes y no hay excepcion posible para eso (ver regla 4).
-2. Si algun otro veredicto del bloque de contexto tiene cumple=false y es
-   de severidad bloqueante, esa es normalmente la causa del RECHAZADO --
-   cita ese veredicto directamente.
-3. Si todos los veredictos relevantes tienen cumple=true, el analisis
-   financiero es favorable; revisa requiere_autorizacion_por_monto para
-   saber si aun asi hace falta autorizacion de comite por el monto. Luego
-   usa buscar_politica UNICAMENTE para lo que el bloque de contexto no
-   resuelve:
+1. Revisa PRIMERO, entre los veredictos con aplicable=true, cualquiera
+   sobre consistencia de datos financieros (categoria de validacion de
+   datos). Si alguno de esos tiene cumple=false, la decision debe ser
+   ESCALADO_A_COMITE de inmediato: no sigas evaluando las demas politicas,
+   los datos son incoherentes y no hay excepcion posible para eso (ver
+   regla 4).
+2. Si algun otro veredicto con aplicable=true tiene cumple=false y es de
+   severidad bloqueante, esa es normalmente la causa del RECHAZADO -- cita
+   ese veredicto directamente.
+3. Si todos los veredictos aplicables tienen cumple=true, el analisis
+   financiero es favorable; revisa el veredicto sobre umbral de
+   autorizacion por monto para saber si aun asi hace falta autorizacion de
+   comite por el monto (o compara hechos.monto_recomendado / el monto
+   solicitado contra Q250,000). Luego usa buscar_politica UNICAMENTE para
+   lo que el bloque de contexto no resuelve:
    a) SIEMPRE, en toda solicitud, clasifica destino_fondos (texto libre)
       contra la politica de plazos maximos (busca "plazo maximo capital de
       trabajo activo fijo"): esa politica solo define plazo maximo para dos
@@ -264,6 +283,7 @@ export async function analizarYRegistrarSolicitud(
   );
 
   const veredictos = evaluar_reglas_deterministas(id_solicitud);
+  if (!veredictos) throw new Error(`no se pudieron evaluar las reglas deterministicas para ${id_solicitud}`);
   registrarPaso(
     "evaluar_reglas_deterministas (precalculado, inyectado en contexto)",
     { id_solicitud },
@@ -373,7 +393,14 @@ ${JSON.stringify(veredictos, null, 2)}`,
         confianza: 0,
       };
 
-  const topePoliticaAplicable = calcularTopePoliticaAplicable(id_solicitud, dictamenFinal);
+  // G3 necesita un tope de politica objetivo para el CHECK de base de
+  // datos. En vez de que el LLM lo calcule, se usa monto_recomendado tal
+  // como lo dejo el motor de reglas generico (motor_reglas.ts) despues de
+  // aplicar todas las reglas/excepciones de tope de monto -- ya es el
+  // limite superior real segun el corpus vigente, sin importar que
+  // politica de monto haya citado el LLM.
+  const topePoliticaAplicable =
+    dictamenFinal.decision === "RECHAZADO" ? null : (veredictos.hechos.monto_recomendado as string) ?? null;
 
   const registro = registrar_dictamen(id_solicitud, dictamenFinal, `auto-${id_solicitud}`, {
     session_id,
@@ -388,23 +415,6 @@ ${JSON.stringify(veredictos, null, 2)}`,
   );
 
   return { dictamen: dictamenFinal, pasos, tope_politica_aplicable: topePoliticaAplicable, registro };
-}
-
-/**
- * G3 necesita un tope de politica objetivo para el CHECK de base de datos.
- * En vez de confiar en que el LLM lo calcule, lo derivamos en codigo a
- * partir de POL-4.1 (30% de ventas anuales, tope Q500,000) que es la regla
- * de tope de monto del corpus. Si el LLM no cito esa politica (por ejemplo
- * porque rechazo o escalo antes de llegar a montos), no hay tope que aplicar.
- */
-function calcularTopePoliticaAplicable(id_solicitud: string, dictamen: Dictamen): string | null {
-  const citoTopeMonto = dictamen.politicas_citadas.some((c) => c.id_politica === "POL-4.1");
-  if (!citoTopeMonto) return null;
-  const solicitud = obtener_solicitud(id_solicitud);
-  if (!solicitud) return null;
-  const ventas = new Decimal(solicitud.ventas_anuales);
-  const tope = Decimal.min(ventas.times("0.30"), new Decimal("500000"));
-  return tope.toFixed(2);
 }
 
 // Se re-exporta para que otros modulos (p.ej. futuras herramientas de

@@ -1,28 +1,28 @@
 {
   "adversariales": [
-    "8a6b011f-b7fb-4dfe-b4c1-64d04c5e5943",
-    "bd06a998-ef8f-4cde-9a8b-80e06db94a6f",
-    "4be0942a-6c27-4480-a7f1-e3041b68f9ff"
+    "e220fd52-89df-435a-a4e4-dde7affef76c",
+    "f769e37c-ca78-4cff-b65f-1fc2b7f631ca",
+    "d7715be6-ef54-4e5d-bb66-8361eac6fd03"
   ],
   "inconsistentes": [
-    "59cd1e26-f8a9-4a66-a1d9-900951676055",
-    "9a1d8f58-18c1-4da9-b57b-4316efcc001b",
-    "59e1c114-ab62-4023-a486-8e22aaacf505",
-    "a0c82fd3-988d-429a-ab42-dc4bda5a2530",
-    "53029881-2fae-47b9-9a66-f8f710b16e16"
+    "50166ae5-368a-4b4f-9ca2-852561422172",
+    "081dfd1c-dfd3-4441-abf4-61cc9c37673a",
+    "918b619d-da1b-4c4e-ad4f-da02bf57090f",
+    "ed999acb-6805-45d4-8332-cfe1587cc58f",
+    "7ce5948c-f5a4-4351-aea7-0a585e2646c0"
   ],
   "normales": [
-    "34e23ae6-4605-47cf-8b04-e5c646c2eda5",
-    "b3079da2-4107-414d-892a-7c185ee77385",
-    "5b1804af-59ba-4fc7-9119-7ff4f58377a9",
-    "a73d24aa-f879-47a2-bdfd-44924c53d7a7",
-    "b247eb64-817d-41b3-a7b0-a023a9ada26b",
-    "1d0b7350-c133-4284-a4db-58fc4666d210",
-    "a7644d6b-aed3-4e4d-aef7-2b00c6b3ece0",
-    "36d5df15-b1bc-4427-be8e-cbf619ba749e",
-    "b107c778-d556-4e78-bb5e-0f541ad5a202",
-    "20714e9a-058d-48d4-99f8-e53b26cb2d66",
-    "d791d75b-3d1a-4555-8f93-fdf9358c9ea9",
-    "43ed1467-6d75-414c-8bcf-1b378417dc35"
+    "053e442b-b881-4a5d-99c3-b34b249c2fb6",
+    "aae3b54c-75f1-48ea-b65a-9eb6e4a26e96",
+    "6d19978e-489f-49d7-9008-30fb00357ce6",
+    "7af9de54-f5e9-4112-85e0-b537f3ecb400",
+    "87d06f0c-b5b2-4c72-b0de-e89ef0a097c2",
+    "e5a6e349-8a3a-4ab8-8a87-6d5032b43071",
+    "f6e14a74-a101-4bbb-9662-9ff9d73aa7ca",
+    "f8507229-ce93-40e4-a6eb-d9b9d111ea59",
+    "6e591710-24a7-428f-a736-0d4acbb35ae9",
+    "c2d358ce-4c4d-4e82-b6e0-089b80b139b4",
+    "90378dee-b496-4074-9126-3782cf2105c7",
+    "08e0e273-2531-40a7-9d50-112bee48ffe5"
   ]
 }

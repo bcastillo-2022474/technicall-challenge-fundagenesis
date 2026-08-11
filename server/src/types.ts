@@ -67,16 +67,22 @@ export const DictamenSchema = z.object({
 });
 export type Dictamen = z.infer<typeof DictamenSchema>;
 
+// Ver motor_reglas.ts para la semantica completa de regla/aplica_si
+// (reglas[]) y de condiciones/modifica/nuevo_valor (excepciones[]).
+export type PoliticaCorpusEntry = {
+  id: string;
+  seccion: string;
+  categoria: string;
+  texto: string;
+  severidad: "bloqueante" | "informativa";
+  [key: string]: unknown; // campos extra segun tipo (regla, aplica_si, modifica, etc.)
+};
+
 export type PoliticaCorpus = {
   version: string;
   moneda: string;
-  politicas: {
-    id: string;
-    seccion: string;
-    categoria: string;
-    texto: string;
-    severidad: "bloqueante" | "informativa";
-  }[];
+  reglas: PoliticaCorpusEntry[];
+  excepciones: PoliticaCorpusEntry[];
 };
 
 export type FragmentoPolitica = {

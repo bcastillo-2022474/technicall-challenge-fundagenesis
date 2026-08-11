@@ -3,12 +3,8 @@ import cors from "cors";
 import { v4 as uuid } from "uuid";
 import { db } from "./db.js";
 import { analizarYRegistrarSolicitud, PROMPT_VERSION, MODELO } from "./agente.js";
-import { evaluar_reglas_deterministas, calcular_indicadores, obtener_solicitud, registrar_dictamen, metricas_cartera } from "./tools.js";
-import { resolverDeterministicamente } from "./resolucion_automatica.js";
+import { metricas_cartera } from "./tools.js";
 import { registrarEvento, estimarTokensYCosto, obtenerEventosPorSesion } from "./observabilidad.js";
-
-const MODELO_NINGUNO = "ninguno-regla-determinista";
-const PROMPT_VERSION_DETERMINISTA = "v-fast-path-sin-llm";
 
 // ---------------------------------------------------------------------------
 // Servidor unico, sin capas extra: rutas expuestas directamente en app.ts
@@ -34,42 +30,12 @@ app.get("/api/solicitudes/:id", (req, res) => {
   res.json(row);
 });
 
-// ---------------------------------------------------------------------------
-// Rama "fast-path" (ver DECISIONES_AGENTE.md): intenta resolver la
-// solicitud SIN llamar al LLM en absoluto. Devuelve los veredictos
-// deterministas siempre (para que el frontend anime el checklist) y, si
-// resolverDeterministicamente tuvo exito, tambien el dictamen ya
-// persistido. Si devuelve null, el frontend debe caer al flujo normal
-// (POST /api/chat/analizar) porque el caso requiere juicio del LLM.
-// ---------------------------------------------------------------------------
-app.post("/api/solicitudes/:id/resolver", (req, res) => {
-  const id_solicitud = req.params.id;
-  const solicitud = obtener_solicitud(id_solicitud);
-  const indicadores = calcular_indicadores(id_solicitud);
-  if (!solicitud || !indicadores) return res.status(404).json({ error: "solicitud no encontrada" });
-
-  const veredictos = evaluar_reglas_deterministas(id_solicitud)!;
-  const dictamen = resolverDeterministicamente(solicitud, indicadores, veredictos);
-
-  if (!dictamen) {
-    return res.json({ resuelto: false, veredictos });
-  }
-
-  const registro = registrar_dictamen(id_solicitud, dictamen, `fastpath-${id_solicitud}`, {
-    session_id: `fastpath-${uuid()}`,
-    prompt_version: PROMPT_VERSION_DETERMINISTA,
-    modelo: MODELO_NINGUNO,
-    tope_politica_aplicable: veredictos.montoMaximoRecomendable,
-  });
-
-  res.json({ resuelto: true, veredictos, dictamen, registro });
-});
-
-// Escotilla manual: el analista pide analisis del agente sobre una
-// solicitud que YA tiene un dictamen (resuelto por codigo o no). Nunca
-// sobreescribe el dictamen existente -- crea uno nuevo con clave de
-// idempotencia distinta, para comparacion lado a lado.
-app.post("/api/solicitudes/:id/analizar-con-asistente", async (req, res) => {
+// Analisis manual sin streaming (usado, por ejemplo, para pedir un segundo
+// analisis del agente sobre una solicitud que ya tiene un dictamen). Nunca
+// sobreescribe un dictamen existente -- registrar_dictamen usa una clave
+// de idempotencia por solicitud, asi que llamar esto dos veces sobre la
+// misma solicitud devuelve el dictamen ya existente, no crea uno nuevo.
+app.post("/api/solicitudes/:id/analizar", async (req, res) => {
   const id_solicitud = req.params.id;
   const session_id = uuid();
   try {
@@ -162,10 +128,9 @@ app.post("/api/chat/cancelar/:session_id", (req, res) => {
   res.json({ ok: true });
 });
 
-// Todos los dictamenes de una solicitud, mas antiguo primero. Con el
-// fast-path puede haber mas de uno por solicitud (el resuelto en codigo, y
-// opcionalmente uno del agente pedido manualmente) -- el campo `modelo` de
-// cada fila distingue cual es cual para el frontend y para auditoria.
+// Todos los dictamenes de una solicitud, mas antiguo primero. Normalmente
+// hay uno solo (idempotencia por solicitud), pero si se pidio un segundo
+// analisis manual puede haber mas de uno para comparar.
 app.get("/api/solicitudes/:id/dictamenes", (req, res) => {
   const rows = db
     .prepare("SELECT * FROM dictamenes WHERE id_solicitud = ? ORDER BY created_at ASC")

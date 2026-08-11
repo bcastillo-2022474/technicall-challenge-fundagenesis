@@ -87,10 +87,13 @@ export const casos: CasoEval[] = [
     esperado: { decision: "RECHAZADO", politica_esperada: "POL-1.2" },
   },
   {
-    nombre: "Rechazo - score de historial bajo 40 (POL-3.4)",
+    nombre: "Rechazo - score de historial bajo 40 (POL-3.4a)",
     categoria: "rechazo",
     solicitud: base({ score_historial: 25 }),
-    esperado: { decision: "RECHAZADO", politica_esperada: "POL-3.4" },
+    // POL-3.4 se dividio en POL-3.4a (score < 40 -> rechazo) y POL-3.4b
+    // (score 40-59 sin garantia -> requiere garantia), ver politicas.json:
+    // eran dos reglas independientes escritas como una sola oracion.
+    esperado: { decision: "RECHAZADO", politica_esperada: "POL-3.4a" },
   },
   {
     nombre: "Rechazo - cobertura de servicio de deuda insuficiente (POL-2.7)",

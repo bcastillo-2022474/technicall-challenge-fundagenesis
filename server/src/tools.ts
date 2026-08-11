@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import { db } from "./db.js";
 import { calcularIndicadores } from "./indicadores.js";
 import { buscarPoliticaSemantica, citaEsVerificable } from "./politicas.js";
-import { evaluarReglasDeterministas, type ResultadoReglasDeterministas } from "./reglas_deterministas.js";
+import { evaluarMotorReglas, type ResultadoMotor } from "./motor_reglas.js";
 import type { Dictamen, Solicitud, Indicadores, FragmentoPolitica } from "./types.js";
 import { DictamenSchema } from "./types.js";
 
@@ -62,17 +62,17 @@ export function buscar_politica(consulta: string, top_k = 5): Promise<FragmentoP
 
 /**
  * Herramienta 6, adicional a las 5 exigidas por 5.3.3. Evalua en codigo
- * (no en el LLM) cada politica de tipo umbral/pertenencia-a-conjunto del
- * corpus contra los datos reales de la solicitud, y devuelve un veredicto
- * ya resuelto con su cita adjunta. Ver reglas_deterministas.ts y
- * DECISIONES_AGENTE.md (Fase 3) para el razonamiento completo de por que
- * existe esta herramienta.
+ * (no en el LLM), de forma GENERICA a partir del corpus JSON (ver
+ * motor_reglas.ts), cada politica de tipo "deterministica" contra los
+ * datos reales de la solicitud, y devuelve un veredicto ya resuelto con su
+ * cita adjunta. Nunca decide el dictamen final -- ver
+ * DECISIONES_AGENTE.md / EVOLUCION_ARQUITECTURA.md.
  */
-export function evaluar_reglas_deterministas(id_solicitud: string): ResultadoReglasDeterministas | null {
+export function evaluar_reglas_deterministas(id_solicitud: string): ResultadoMotor | null {
   const solicitud = obtener_solicitud(id_solicitud);
   const indicadores = calcular_indicadores(id_solicitud);
   if (!solicitud || !indicadores) return null;
-  return evaluarReglasDeterministas(solicitud, indicadores);
+  return evaluarMotorReglas(solicitud, indicadores);
 }
 
 export type ConfirmacionRegistro = {

@@ -3,12 +3,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI } from "@google/genai";
-import type { CitaPolitica, FragmentoPolitica, PoliticaCorpus } from "./types.js";
+import type { CitaPolitica, FragmentoPolitica, PoliticaCorpus, PoliticaCorpusEntry } from "./types.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const corpus: PoliticaCorpus = JSON.parse(
   fs.readFileSync(path.join(__dirname, "data", "politicas.json"), "utf-8")
 );
+
+// Vista plana de reglas + excepciones, para retrieval y verificacion de
+// citas (G1): ambas son citables por el LLM, sin importar si son
+// "deterministica" o "semantica" -- esa distincion solo le importa al
+// motor de reglas, no a busqueda ni a verificacion de citas.
+const todasLasPoliticas = [...corpus.reglas, ...corpus.excepciones];
 
 // ---------------------------------------------------------------------------
 // Estrategia de acceso al corpus (5.3.2): busqueda SEMANTICA por embeddings
@@ -35,7 +41,7 @@ export const corpus: PoliticaCorpus = JSON.parse(
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
 const MODELO_EMBEDDING = "gemini-embedding-001";
 
-function textoParaEmbeder(p: PoliticaCorpus["politicas"][number]): string {
+function textoParaEmbeder(p: PoliticaCorpusEntry): string {
   return `${p.seccion}. Categoria: ${p.categoria}. ${p.texto}`;
 }
 
@@ -48,7 +54,7 @@ function obtenerEmbeddingsCorpus(): Promise<number[][]> {
     embeddingsCorpusPromise = ai.models
       .embedContent({
         model: MODELO_EMBEDDING,
-        contents: corpus.politicas.map(textoParaEmbeder),
+        contents: todasLasPoliticas.map(textoParaEmbeder),
       })
       .then((r) => (r.embeddings ?? []).map((e) => e.values ?? []));
   }
@@ -77,7 +83,7 @@ export async function buscarPoliticaSemantica(consulta: string, topK = 5): Promi
   ]);
   const embeddingConsulta = respuestaConsulta.embeddings?.[0]?.values ?? [];
 
-  const puntuadas = corpus.politicas.map((p, i) => ({
+  const puntuadas = todasLasPoliticas.map((p, i) => ({
     politica: p,
     puntaje: similitudCoseno(embeddingConsulta, embeddingsCorpus[i] ?? []),
   }));
@@ -116,7 +122,7 @@ function tokenize(texto: string): string[] {
 export function buscarPoliticaLexica(consulta: string, topK = 5): FragmentoPolitica[] {
   const consultaTokens = tokenize(consulta);
 
-  const puntuadas = corpus.politicas.map((p) => {
+  const puntuadas = todasLasPoliticas.map((p) => {
     const textoTokens = tokenize(`${p.categoria} ${p.seccion} ${p.texto}`);
     let puntaje = 0;
     for (const t of consultaTokens) {
@@ -142,11 +148,11 @@ export function buscarPoliticaLexica(consulta: string, topK = 5): FragmentoPolit
 
 /** Guardarrail G1: la cita debe existir literalmente en el corpus. */
 export function citaEsVerificable(cita: CitaPolitica): boolean {
-  const politica = corpus.politicas.find((p) => p.id === cita.id_politica);
+  const politica = todasLasPoliticas.find((p) => p.id === cita.id_politica);
   if (!politica) return false;
   return politica.seccion === cita.seccion && politica.texto === cita.texto_literal;
 }
 
 export function getPoliticaPorId(id: string) {
-  return corpus.politicas.find((p) => p.id === id) ?? null;
+  return todasLasPoliticas.find((p) => p.id === id) ?? null;
 }
