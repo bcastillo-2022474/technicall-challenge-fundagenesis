@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "neverthrow";
-import type { GoogleGenAI } from "@google/genai";
+import { FunctionCallingConfigMode, type GoogleGenAI } from "@google/genai";
 import {
   DictamenSchema,
   type CitaPolitica,
@@ -74,13 +74,27 @@ export function initAnalyzeSolicitud(deps: {
       rulesResult
     );
 
-    const chat = deps.ai.chats.create({
-      model: MODEL,
-      config: { tools: AGENT_TOOLS, systemInstruction: SYSTEM_PROMPT, abortSignal: ctx.signal },
-    });
+    // Per-request `config` in sendMessage does NOT merge with the chat's
+    // session-level config -- it fully replaces it (see @google/genai's own
+    // doc comment on CreateChatParameters.config). Every sendMessage call
+    // below must repeat tools/systemInstruction/toolConfig, not just
+    // abortSignal, or the model silently loses its tools and toolConfig.mode
+    // reverts to AUTO (confirmed empirically: this caused the model to write
+    // free-text prose instead of ever calling emitir_dictamen).
+    const requestConfig = {
+      tools: AGENT_TOOLS,
+      systemInstruction: SYSTEM_PROMPT,
+      abortSignal: ctx.signal,
+      // Every turn must end in a tool call, never free-form prose.
+      toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.ANY } },
+    };
 
-    let response = await chat.sendMessage({
-      message: `Analiza la siguiente solicitud de credito (id_solicitud = "${input.id_solicitud}").
+    const chat = deps.ai.chats.create({ model: MODEL, config: requestConfig });
+
+    let rawDictamen: Record<string, unknown> | null = null;
+    try {
+      let response = await chat.sendMessage({
+        message: `Analiza la siguiente solicitud de credito (id_solicitud = "${input.id_solicitud}").
 
 DATOS DE LA SOLICITUD:
 ${JSON.stringify(solicitud, null, 2)}
@@ -90,36 +104,37 @@ ${JSON.stringify(indicadores, null, 2)}
 
 VEREDICTOS DE POLITICAS DE TIPO UMBRAL (precalculados en codigo, usalos tal cual):
 ${JSON.stringify(rulesResult, null, 2)}`,
-      config: { abortSignal: ctx.signal },
-    });
+        config: requestConfig,
+      });
 
-    let rawDictamen: Record<string, unknown> | null = null;
+      for (let turn = 0; turn < MAX_TURNS && !rawDictamen; turn++) {
+        const calls = response.functionCalls ?? [];
+        if (calls.length === 0) break;
 
-    for (let turn = 0; turn < MAX_TURNS && !rawDictamen; turn++) {
-      const calls = response.functionCalls ?? [];
-      if (calls.length === 0) break;
+        const functionResponses = [];
+        for (const call of calls) {
+          const name = call.name!;
+          const args = (call.args ?? {}) as Record<string, unknown>;
+          let resultado: unknown;
 
-      const functionResponses = [];
-      for (const call of calls) {
-        const name = call.name!;
-        const args = (call.args ?? {}) as Record<string, unknown>;
-        let resultado: unknown;
+          if (name === "buscar_politica") {
+            resultado = await deps.policySearch.search(args.consulta as string, (args.top_k as number) ?? 5);
+          } else if (name === "emitir_dictamen") {
+            rawDictamen = args;
+            resultado = { ok: true };
+          } else {
+            resultado = { error: `unknown tool: ${name}` };
+          }
 
-        if (name === "buscar_politica") {
-          resultado = await deps.policySearch.search(args.consulta as string, (args.top_k as number) ?? 5);
-        } else if (name === "emitir_dictamen") {
-          rawDictamen = args;
-          resultado = { ok: true };
-        } else {
-          resultado = { error: `unknown tool: ${name}` };
+          recordStep(name, args, resultado);
+          functionResponses.push({ functionResponse: { name, response: { resultado } } });
         }
 
-        recordStep(name, args, resultado);
-        functionResponses.push({ functionResponse: { name, response: { resultado } } });
+        if (rawDictamen) break;
+        response = await chat.sendMessage({ message: functionResponses, config: requestConfig });
       }
-
-      if (rawDictamen) break;
-      response = await chat.sendMessage({ message: functionResponses, config: { abortSignal: ctx.signal } });
+    } catch (e) {
+      return err(new AgentError(`provider call failed: ${(e as Error).message}`, e as Error));
     }
 
     if (!rawDictamen) {

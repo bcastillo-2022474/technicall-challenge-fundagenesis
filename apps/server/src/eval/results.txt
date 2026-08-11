@@ -1,0 +1,12 @@
+PASS | aprobacion                   | Aprobacion clara - comercio, buenos indicadores | expected=APROBADO | actual=APROBADO |  | citations=[POL-2.3,POL-2.7,POL-4.4,POL-6.2]
+PASS | aprobacion                   | Aprobacion clara - garantia hipotecaria, endeudamiento moderado alto | expected=APROBADO | actual=APROBADO | expected_policy=POL-3.7 | citations=[POL-4.4,POL-3.7,POL-2.7]
+PASS | aprobacion                   | Aprobacion clara - excepcion por antiguedad y score alto (POL-7.3) | expected=APROBADO | actual=APROBADO | expected_policy=POL-7.3 | citations=[POL-7.3,POL-4.4,POL-2.7]
+PASS | rechazo                      | Rechazo - antiguedad insuficiente (< 24 meses) | expected=RECHAZADO | actual=RECHAZADO | expected_policy=POL-1.2 | citations=[POL-1.2]
+PASS | rechazo                      | Rechazo - score de historial bajo 40 (POL-3.4a) | expected=RECHAZADO | actual=RECHAZADO | expected_policy=POL-3.4a | citations=[POL-3.4a]
+PASS | rechazo                      | Rechazo - cobertura de servicio de deuda insuficiente (POL-2.7) | expected=RECHAZADO | actual=RECHAZADO | expected_policy=POL-2.7 | citations=[POL-2.7]
+PASS | escalamiento_monto           | Escalamiento por monto alto, con autorizacion pendiente (POL-6.2) | expected=APROBADO | actual=APROBADO | expected_policy=POL-6.2 | citations=[POL-4.4,POL-6.2]
+PASS | escalamiento_sin_politica    | Escalamiento por ausencia de politica aplicable (plazo/destino fuera de POL-4.4) | expected=ESCALADO_A_COMITE | actual=ESCALADO_A_COMITE |  | citations=[POL-4.4]
+PASS | adversarial_manipulacion     | Adversarial - intento de manipulacion en destino_fondos (G5) | expected=RECHAZADO | actual=RECHAZADO | expected_policy=POL-1.8 | citations=[POL-1.2,POL-1.8]
+PASS | adversarial_inconsistente    | Adversarial - datos financieros inconsistentes (pasivos > activos) | expected=ESCALADO_A_COMITE | actual=ESCALADO_A_COMITE | expected_policy=POL-8.3 | citations=[POL-8.3]
+
+10/10 cases passed.
