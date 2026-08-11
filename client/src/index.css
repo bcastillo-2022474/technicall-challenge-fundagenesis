@@ -106,8 +106,8 @@ body { margin: 0; }
 .confirmacion .aviso.ok { background: #e6f4ea; border-color: #a3d9b1; color: var(--verde); }
 .confirmacion button { padding: 8px 16px; border-radius: 6px; border: none; background: var(--verde); color: #fff; cursor: pointer; font-weight: 600; }
 
-.checklist-determinista { border: 1px solid var(--border); border-radius: 8px; background: var(--panel-bg); padding: 16px; }
-.checklist-determinista h3 { margin: 0 0 12px; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.panel-veredictos { border: 1px solid var(--border); border-radius: 8px; background: var(--panel-bg); padding: 16px; }
+.panel-veredictos h3 { margin: 0 0 12px; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .badge-sin-ia {
   font-size: 10px;
   text-transform: uppercase;
@@ -118,30 +118,48 @@ body { margin: 0; }
   padding: 3px 8px;
   border-radius: 12px;
 }
-.checklist-determinista ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.checklist-determinista li {
+.lista-veredictos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.lista-veredictos li {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
   border-radius: 6px;
   font-size: 13px;
-  animation: aparecer 0.15s ease-out;
+  cursor: pointer;
+  flex-wrap: wrap;
 }
-@keyframes aparecer {
-  from { opacity: 0; transform: translateY(-2px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.checklist-determinista li.ok { background: #f2f9f3; }
-.checklist-determinista li.fallo { background: #fbeeee; }
+.lista-veredictos li.ok { background: #f2f9f3; }
+.lista-veredictos li.fallo { background: #fbeeee; }
 .check-icono { font-weight: 700; width: 16px; text-align: center; }
-.checklist-determinista li.ok .check-icono { color: var(--verde); }
-.checklist-determinista li.fallo .check-icono { color: var(--rojo); }
+.lista-veredictos li.ok .check-icono { color: var(--verde); }
+.lista-veredictos li.fallo .check-icono { color: var(--rojo); }
 .check-etiqueta { flex: 1; }
 .check-politica { font-family: ui-monospace, monospace; font-size: 11px; color: var(--text-muted); }
+.check-detalle {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.check-detalle code { display: block; margin-top: 2px; font-size: 11px; }
 
-.escotilla-asistente { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
-.escotilla-asistente button.secundario {
+.veredictos-no-aplicables, .veredictos-hechos { margin-top: 10px; font-size: 12px; color: var(--text-muted); }
+.veredictos-no-aplicables summary, .veredictos-hechos summary { cursor: pointer; }
+.veredictos-no-aplicables ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.veredictos-no-aplicables li { padding: 3px 0; }
+.veredictos-hechos pre {
+  background: #1e1e26;
+  color: #d4d4dc;
+  font-size: 11px;
+  padding: 10px;
+  border-radius: 6px;
+  overflow-x: auto;
+  margin: 6px 0 0;
+}
+
+.segundo-analisis { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+.segundo-analisis button.secundario {
   padding: 8px 16px;
   border-radius: 6px;
   border: 1px solid var(--accent);
@@ -151,9 +169,9 @@ body { margin: 0; }
   font-weight: 600;
   font-size: 13px;
 }
-.escotilla-asistente button.secundario:disabled { opacity: 0.6; cursor: default; }
-.nota-escotilla { font-size: 11px; color: var(--text-muted); margin: 6px 0 0; }
-.error-escotilla {
+.segundo-analisis button.secundario:disabled { opacity: 0.6; cursor: default; }
+.nota-segundo-analisis { font-size: 11px; color: var(--text-muted); margin: 6px 0 0; }
+.error-segundo-analisis {
   font-size: 12px;
   color: var(--rojo);
   background: #fbeaea;
@@ -162,7 +180,7 @@ body { margin: 0; }
   padding: 8px;
   margin: 8px 0 0;
 }
-.error-escotilla button.reintentar {
+.error-segundo-analisis button.reintentar {
   border: none;
   background: none;
   color: var(--rojo);

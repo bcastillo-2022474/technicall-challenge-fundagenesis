@@ -4,9 +4,8 @@ import type {
   DictamenPersistido,
   Metricas,
   PasoHerramienta,
-  ResultadoReglasDeterministas,
+  ResultadoMotor,
   Solicitud,
-  VeredictoRegla,
 } from "./types";
 
 const API = "http://localhost:4000";
@@ -40,38 +39,31 @@ export default function App() {
 }
 
 // =============================================================================
-// Vista de analisis. Dos rutas posibles al hacer click en "Analizar":
+// Vista de analisis. Una sola ruta: TODA solicitud pasa por el agente LLM y
+// el analista humano, siempre -- no hay bucket de auto-resolucion (ver
+// EVOLUCION_ARQUITECTURA.md). Lo que antes era un "fast-path" en codigo
+// ahora es un veredicto por politica, precalculado por el motor de reglas
+// generico (motor_reglas.ts) e inyectado como contexto estable en el primer
+// mensaje del agente -- el frontend lo muestra apenas llega como parte del
+// feed de streaming, no como una ruta separada.
 //
-// 1. FAST-PATH (mayoria de los casos, ~88% en el dataset sintetico): el
-//    servidor resuelve TODO en codigo (POST /resolver), sin tocar el LLM.
-//    El frontend anima el checklist de veredictos (ya calculados, solo se
-//    revelan en secuencia para que se perciba como "el sistema revisando
-//    cosas" en vez de una respuesta instantanea sin contexto) y muestra el
-//    dictamen ya persistido, marcado explicitamente "resuelto por reglas,
-//    sin intervencion de IA".
-// 2. AGENTE (el resto): cuando el servidor devuelve resuelto=false (el
-//    destino_fondos no se pudo clasificar y el plazo importa), cae al
-//    flujo de streaming existente con el agente LLM real.
-//
-// En cualquiera de los dos casos, el analista puede pedir un segundo
-// analisis del agente sobre el mismo caso (incluso si ya fue resuelto por
-// reglas) -- eso NUNCA sobreescribe el dictamen existente, crea uno nuevo
-// para comparar lado a lado.
+// El analista puede pedir un segundo analisis del agente sobre el mismo
+// caso -- eso NUNCA sobreescribe el dictamen existente, crea uno nuevo para
+// comparar lado a lado.
 // =============================================================================
 function VistaAnalisis() {
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([]);
   const [seleccionada, setSeleccionada] = useState<Solicitud | null>(null);
   const [detalleSolicitud, setDetalleSolicitud] = useState<Record<string, unknown> | null>(null);
   const [pasos, setPasos] = useState<PasoHerramienta[]>([]);
+  const [veredictos, setVeredictos] = useState<ResultadoMotor | null>(null);
   const [dictamen, setDictamen] = useState<Dictamen | null>(null);
   const [idDictamen, setIdDictamen] = useState<string | null>(null);
   const [estadoDictamen, setEstadoDictamen] = useState<string | null>(null);
   const [analizando, setAnalizando] = useState(false);
-  const [resueltoPorReglas, setResueltoPorReglas] = useState(false);
-  const [veredictos, setVeredictos] = useState<ResultadoReglasDeterministas | null>(null);
   const [dictamenesSolicitud, setDictamenesSolicitud] = useState<DictamenPersistido[]>([]);
-  const [pidiendoAsistente, setPidiendoAsistente] = useState(false);
-  const [errorAsistente, setErrorAsistente] = useState<string | null>(null);
+  const [pidiendoSegundoAnalisis, setPidiendoSegundoAnalisis] = useState(false);
+  const [errorSegundoAnalisis, setErrorSegundoAnalisis] = useState<string | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   // Referencia siempre actualizada al id de la solicitud seleccionada
@@ -90,13 +82,12 @@ function VistaAnalisis() {
 
   function limpiarEstadoAnalisis() {
     setPasos([]);
+    setVeredictos(null);
     setDictamen(null);
     setIdDictamen(null);
     setEstadoDictamen(null);
-    setResueltoPorReglas(false);
-    setVeredictos(null);
     setDictamenesSolicitud([]);
-    setErrorAsistente(null);
+    setErrorSegundoAnalisis(null);
   }
 
   async function seleccionarSolicitud(s: Solicitud) {
@@ -120,55 +111,22 @@ function VistaAnalisis() {
     limpiarEstadoAnalisis();
     setAnalizando(true);
 
-    try {
-      // Paso 1: intentar el fast-path determinista, siempre primero.
-      const resp = await fetch(`${API}/api/solicitudes/${idSolicitudDeEstaLlamada}/resolver`, { method: "POST" });
-      const data = await resp.json();
-
-      // Si el analista ya selecciono otra solicitud mientras esta peticion
-      // estaba en curso, esta respuesta quedo obsoleta -- no pisar el
-      // estado de lo que se ve en pantalla ahora. Se compara contra el
-      // ref (siempre actualizado), NO contra `seleccionada` (que quedo
-      // congelado al valor que tenia cuando se creo esta funcion).
-      if (seleccionadaIdRef.current !== idSolicitudDeEstaLlamada) return;
-
-      setVeredictos(data.veredictos);
-
-      if (data.resuelto) {
-        setResueltoPorReglas(true);
-        setDictamen(data.dictamen);
-        setIdDictamen(data.registro?.id_dictamen ?? null);
-        setEstadoDictamen(data.registro?.estado ?? null);
-        setAnalizando(false);
-        await cargarDictamenesSolicitud(idSolicitudDeEstaLlamada);
-        return;
-      }
-
-      // Paso 2: el codigo no pudo resolverlo -> flujo de streaming con el agente.
-      await ejecutarAgenteStreaming(idSolicitudDeEstaLlamada);
-    } catch (err) {
-      if ((err as Error).name !== "AbortError") console.error(err);
-      setAnalizando(false);
-    }
-  }
-
-  async function ejecutarAgenteStreaming(idSolicitud: string) {
     const controller = new AbortController();
     abortRef.current = controller;
 
-    const resp = await fetch(`${API}/api/chat/analizar`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id_solicitud: idSolicitud }),
-      signal: controller.signal,
-    });
-    sessionIdRef.current = resp.headers.get("X-Session-Id");
-
-    const reader = resp.body!.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
     try {
+      const resp = await fetch(`${API}/api/chat/analizar`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id_solicitud: idSolicitudDeEstaLlamada }),
+        signal: controller.signal,
+      });
+      sessionIdRef.current = resp.headers.get("X-Session-Id");
+
+      const reader = resp.body!.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -183,27 +141,44 @@ function VistaAnalisis() {
           const evento = lineaEvento.replace("event: ", "");
           const data = JSON.parse(lineaData.replace("data: ", ""));
 
-          if (evento === "paso_herramienta") setPasos((prev) => [...prev, data]);
+          // Si el analista ya selecciono otra solicitud mientras este
+          // stream estaba en curso, estos eventos quedaron obsoletos -- no
+          // pisar el estado de lo que se ve en pantalla ahora. Se compara
+          // contra el ref (siempre actualizado), NO contra `seleccionada`.
+          if (seleccionadaIdRef.current !== idSolicitudDeEstaLlamada) continue;
+
+          if (evento === "paso_herramienta") {
+            setPasos((prev) => [...prev, data]);
+            // El veredicto del motor de reglas llega como un paso mas del
+            // feed (precalculado, inyectado en contexto) -- se extrae aca
+            // para poder renderizarlo con su propio panel, ademas de
+            // quedar visible en el feed general de actividad.
+            if (String(data.herramienta).startsWith("evaluar_reglas_deterministas")) {
+              setVeredictos(data.resultado as ResultadoMotor);
+            }
+          }
           if (evento === "dictamen_final") setDictamen(data);
           if (evento === "fin") {
             setIdDictamen(data.id_dictamen);
             setEstadoDictamen(data.estado);
-            cargarDictamenesSolicitud(idSolicitud);
+            cargarDictamenesSolicitud(idSolicitudDeEstaLlamada);
           }
         }
       }
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") console.error(err);
     } finally {
-      setAnalizando(false);
+      if (seleccionadaIdRef.current === idSolicitudDeEstaLlamada) setAnalizando(false);
     }
   }
 
-  async function pedirAnalisisAsistente() {
+  async function pedirSegundoAnalisis() {
     if (!seleccionada) return;
     const idSolicitudDeEstaLlamada = seleccionada.id_solicitud;
-    setPidiendoAsistente(true);
-    setErrorAsistente(null);
+    setPidiendoSegundoAnalisis(true);
+    setErrorSegundoAnalisis(null);
     try {
-      const resp = await fetch(`${API}/api/solicitudes/${idSolicitudDeEstaLlamada}/analizar-con-asistente`, {
+      const resp = await fetch(`${API}/api/solicitudes/${idSolicitudDeEstaLlamada}/analizar`, {
         method: "POST",
       });
       const r = await resp.json();
@@ -217,14 +192,14 @@ function VistaAnalisis() {
       if (seleccionadaIdRef.current !== idSolicitudDeEstaLlamada) return;
 
       if (!resp.ok || !r.dictamen) {
-        setErrorAsistente(r.error ?? `El asistente no pudo completar el analisis (HTTP ${resp.status}).`);
+        setErrorSegundoAnalisis(r.error ?? `El asistente no pudo completar el analisis (HTTP ${resp.status}).`);
         return;
       }
       await cargarDictamenesSolicitud(idSolicitudDeEstaLlamada);
     } catch (err) {
-      setErrorAsistente(`No se pudo contactar al servidor: ${(err as Error).message}`);
+      setErrorSegundoAnalisis(`No se pudo contactar al servidor: ${(err as Error).message}`);
     } finally {
-      setPidiendoAsistente(false);
+      setPidiendoSegundoAnalisis(false);
     }
   }
 
@@ -287,38 +262,35 @@ function VistaAnalisis() {
               </div>
             </div>
 
-            {resueltoPorReglas && veredictos ? (
-              <ChecklistDeterminista veredictos={veredictos} />
-            ) : (
-              <div className="feed-actividad">
-                <h3>
-                  Actividad del agente
-                  {pasos.length > 0 && (
-                    <span className="totales-feed">
-                      {pasos.length} llamadas · {pasos.reduce((s, p) => s + (p.latencia_ms ?? 0), 0)} ms · $
-                      {pasos.reduce((s, p) => s + (p.costo_estimado_usd ?? 0), 0).toFixed(5)} estimado
-                    </span>
-                  )}
-                </h3>
-                {pasos.length === 0 && !analizando && <p className="vacio">Aun no se ha ejecutado el analisis.</p>}
-                <ol>
-                  {pasos.map((p, i) => (
-                    <PasoItem key={i} paso={p} />
-                  ))}
-                  {analizando && <li className="pensando">Ejecutando siguiente herramienta…</li>}
-                </ol>
-              </div>
-            )}
+            {veredictos && <PanelVeredictos veredictos={veredictos} />}
+
+            <div className="feed-actividad">
+              <h3>
+                Actividad del agente
+                {pasos.length > 0 && (
+                  <span className="totales-feed">
+                    {pasos.length} llamadas · {pasos.reduce((s, p) => s + (p.latencia_ms ?? 0), 0)} ms · $
+                    {pasos.reduce((s, p) => s + (p.costo_estimado_usd ?? 0), 0).toFixed(5)} estimado
+                  </span>
+                )}
+              </h3>
+              {pasos.length === 0 && !analizando && <p className="vacio">Aun no se ha ejecutado el analisis.</p>}
+              <ol>
+                {pasos.map((p, i) => (
+                  <PasoItem key={i} paso={p} />
+                ))}
+                {analizando && <li className="pensando">Ejecutando siguiente herramienta…</li>}
+              </ol>
+            </div>
 
             {dictamen && (
               <PanelDictamen
                 dictamen={dictamen}
                 estado={estadoDictamen}
-                resueltoPorReglas={resueltoPorReglas}
-                pidiendoAsistente={pidiendoAsistente}
-                errorAsistente={errorAsistente}
+                pidiendoSegundoAnalisis={pidiendoSegundoAnalisis}
+                errorSegundoAnalisis={errorSegundoAnalisis}
                 onConfirmar={confirmar}
-                onPedirAsistente={pedirAnalisisAsistente}
+                onPedirSegundoAnalisis={pedirSegundoAnalisis}
               />
             )}
 
@@ -331,65 +303,74 @@ function VistaAnalisis() {
 }
 
 // =============================================================================
-// Checklist de veredictos deterministas: revela cada item en secuencia
-// (~110ms entre items) para que el fast-path se perciba como "el sistema
-// revisando cosas" en vez de una respuesta instantanea sin contexto. Los
-// veredictos ya estan calculados de antemano -- esto es una animacion de
-// revelacion, no una simulacion de trabajo que no ocurrio.
+// Panel de veredictos: la salida del motor de reglas generico
+// (motor_reglas.ts), un veredicto por cada politica de tipo umbral
+// numerico del corpus (reglas[]/excepciones[] en politicas.json). Estos
+// veredictos NUNCA deciden el dictamen -- son los HECHOS ya resueltos en
+// codigo que se inyectan en el contexto del LLM (ver agente.ts). Mostrarlos
+// aca deja visible exactamente que informacion tuvo el modelo antes de
+// razonar, no una decision tomada sin el.
+//
+// aplicable=false significa que esa politica no le corresponde a esta
+// solicitud (por ejemplo, una politica sobre solicitudes sin garantia
+// cuando esta si tiene garantia) -- se muestra aparte, sin implicar ni
+// exito ni fallo.
 // =============================================================================
-function ChecklistDeterminista({ veredictos }: { veredictos: ResultadoReglasDeterministas }) {
-  const items: { etiqueta: string; v: VeredictoRegla }[] = [
-    { etiqueta: "Consistencia de datos financieros", v: veredictos.datos_financieros_consistentes },
-    { etiqueta: "Antiguedad del negocio", v: veredictos.elegibilidad_antiguedad },
-    { etiqueta: "Score de historial", v: veredictos.score_historial },
-    { etiqueta: "Restriccion de sector", v: veredictos.sector_restringido },
-    { etiqueta: "Razon de endeudamiento", v: veredictos.razon_endeudamiento },
-    { etiqueta: "Cobertura de servicio de deuda", v: veredictos.cobertura_servicio_deuda },
-    { etiqueta: "Margen neto", v: veredictos.margen_neto },
-    { etiqueta: "Relacion monto / ventas", v: veredictos.relacion_monto_ventas },
-    { etiqueta: "Tope de monto por ventas", v: veredictos.tope_monto_por_ventas },
-  ];
-  if (veredictos.tope_monto_sin_garantia) {
-    items.push({ etiqueta: "Tope de monto sin garantia", v: veredictos.tope_monto_sin_garantia });
-  }
-
-  const [visibles, setVisibles] = useState(0);
-
-  useEffect(() => {
-    setVisibles(0);
-    const total = items.length;
-    let i = 0;
-    const intervalo = setInterval(() => {
-      i++;
-      setVisibles(i);
-      if (i >= total) clearInterval(intervalo);
-    }, 110);
-    return () => clearInterval(intervalo);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [veredictos]);
+function PanelVeredictos({ veredictos }: { veredictos: ResultadoMotor }) {
+  const aplicables = veredictos.veredictos.filter((v) => v.aplicable);
+  const noAplicables = veredictos.veredictos.filter((v) => !v.aplicable);
+  const [expandido, setExpandido] = useState<string | null>(null);
 
   return (
-    <div className="checklist-determinista">
+    <div className="panel-veredictos">
       <h3>
-        Verificacion de politicas <span className="badge-sin-ia">resuelto por reglas · sin intervencion de IA</span>
+        Veredictos de politicas (motor de reglas){" "}
+        <span className="badge-sin-ia">precalculado en codigo, inyectado al agente</span>
       </h3>
-      <ol>
-        {items.slice(0, visibles).map((item, i) => (
-          <li key={i} className={item.v.cumple ? "ok" : "fallo"}>
-            <span className="check-icono">{item.v.cumple ? "✓" : "✕"}</span>
-            <span className="check-etiqueta">{item.etiqueta}</span>
-            <span className="check-politica">{item.v.id_politica}</span>
+      <ol className="lista-veredictos">
+        {aplicables.map((v) => (
+          <li
+            key={v.id_politica}
+            className={v.cumple ? "ok" : "fallo"}
+            onClick={() => setExpandido(expandido === v.id_politica ? null : v.id_politica)}
+          >
+            <span className="check-icono">{v.cumple ? "✓" : "✕"}</span>
+            <span className="check-etiqueta">{v.seccion}</span>
+            <span className="check-politica">{v.id_politica}</span>
+            {expandido === v.id_politica && (
+              <p className="check-detalle">
+                {v.texto_literal}
+                <br />
+                <code>{v.detalle}</code>
+              </p>
+            )}
           </li>
         ))}
       </ol>
+      {noAplicables.length > 0 && (
+        <details className="veredictos-no-aplicables">
+          <summary>{noAplicables.length} politicas no aplicables a esta solicitud</summary>
+          <ul>
+            {noAplicables.map((v) => (
+              <li key={v.id_politica}>
+                <span className="check-politica">{v.id_politica}</span> {v.seccion}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <details className="veredictos-hechos">
+        <summary>Hechos resueltos (usados por otras politicas, p. ej. monto_recomendado)</summary>
+        <pre>{JSON.stringify(veredictos.hechos, null, 2)}</pre>
+      </details>
     </div>
   );
 }
 
 // =============================================================================
-// Cuando hay mas de un dictamen para la misma solicitud (el resuelto por
-// reglas + uno pedido manualmente al agente, o viceversa), se muestran
-// lado a lado. Nunca se sobreescribe uno con otro.
+// Cuando hay mas de un dictamen para la misma solicitud (el analisis
+// original + un segundo analisis pedido manualmente), se muestran lado a
+// lado. Nunca se sobreescribe uno con otro.
 // =============================================================================
 function ComparacionDictamenes({ dictamenes }: { dictamenes: DictamenPersistido[] }) {
   return (
@@ -398,9 +379,7 @@ function ComparacionDictamenes({ dictamenes }: { dictamenes: DictamenPersistido[
       <div className="comparacion-grid">
         {dictamenes.map((d) => (
           <div key={d.id_dictamen} className="comparacion-item">
-            <div className="comparacion-origen">
-              {d.modelo === "ninguno-regla-determinista" ? "Resuelto por reglas" : `Agente (${d.modelo})`}
-            </div>
+            <div className="comparacion-origen">Agente ({d.modelo})</div>
             <div className={`decision-badge ${d.decision === "APROBADO" ? "verde" : d.decision === "RECHAZADO" ? "rojo" : "ambar"}`}>
               {d.decision.replace(/_/g, " ")}
             </div>
@@ -443,19 +422,17 @@ function PasoItem({ paso }: { paso: PasoHerramienta }) {
 function PanelDictamen({
   dictamen,
   estado,
-  resueltoPorReglas,
-  pidiendoAsistente,
-  errorAsistente,
+  pidiendoSegundoAnalisis,
+  errorSegundoAnalisis,
   onConfirmar,
-  onPedirAsistente,
+  onPedirSegundoAnalisis,
 }: {
   dictamen: Dictamen;
   estado: string | null;
-  resueltoPorReglas: boolean;
-  pidiendoAsistente: boolean;
-  errorAsistente: string | null;
+  pidiendoSegundoAnalisis: boolean;
+  errorSegundoAnalisis: string | null;
   onConfirmar: () => void;
-  onPedirAsistente: () => void;
+  onPedirSegundoAnalisis: () => void;
 }) {
   const colorDecision =
     dictamen.decision === "APROBADO" ? "verde" : dictamen.decision === "RECHAZADO" ? "rojo" : "ambar";
@@ -527,21 +504,17 @@ function PanelDictamen({
         {estado === "EN_FIRME" && <p className="aviso ok">Dictamen en firme.</p>}
       </div>
 
-      <div className="escotilla-asistente">
-        <button className="secundario" onClick={onPedirAsistente} disabled={pidiendoAsistente}>
-          {pidiendoAsistente
-            ? "Consultando al asistente…"
-            : resueltoPorReglas
-              ? "Pedir un segundo analisis del asistente (IA)"
-              : "Pedir un nuevo analisis del asistente"}
+      <div className="segundo-analisis">
+        <button className="secundario" onClick={onPedirSegundoAnalisis} disabled={pidiendoSegundoAnalisis}>
+          {pidiendoSegundoAnalisis ? "Consultando al agente…" : "Pedir un segundo analisis del agente"}
         </button>
-        <p className="nota-escotilla">
+        <p className="nota-segundo-analisis">
           Nunca reemplaza este dictamen: crea uno nuevo para comparar lado a lado.
         </p>
-        {errorAsistente && (
-          <p className="error-escotilla">
-            No se pudo completar el segundo analisis: {errorAsistente}{" "}
-            <button className="reintentar" onClick={onPedirAsistente}>
+        {errorSegundoAnalisis && (
+          <p className="error-segundo-analisis">
+            No se pudo completar el segundo analisis: {errorSegundoAnalisis}{" "}
+            <button className="reintentar" onClick={onPedirSegundoAnalisis}>
               Reintentar
             </button>
           </p>
