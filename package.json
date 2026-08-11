@@ -1,0 +1,15 @@
+{
+  "name": "origination-mvp2",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@google/genai",
+      "better-sqlite3",
+      "esbuild",
+      "protobufjs"
+    ]
+  }
+}
