@@ -13,7 +13,7 @@ import { evaluateRulesEngine } from "@server/origination/domain/evaluate-rules-e
 import { AGENT_TOOLS, MODEL, PROMPT_VERSION, SYSTEM_PROMPT } from "@server/origination/adapter/credit-agent.js";
 import type { PolicySearch } from "@server/origination/adapter/policy-search.js";
 import type { GetSolicitud } from "@server/origination/query/get-solicitud.js";
-import type { DictamenRepo } from "@server/origination/repo/dictamen-repo.js";
+import type { RegisterDecision } from "@server/origination/command/register-decision.js";
 
 export type AgentStep = {
   herramienta: string;
@@ -47,7 +47,7 @@ export function initAnalyzeSolicitud(deps: {
   corpus: PoliticaCorpus;
   getSolicitud: GetSolicitud;
   policySearch: PolicySearch;
-  dictamenRepo: DictamenRepo;
+  registerDecision: RegisterDecision;
 }) {
   return async (ctx: Context, input: AnalyzeSolicitudInput): Promise<Result<AnalyzeSolicitudResult, OriginationError>> => {
     const steps: AgentStep[] = [];
@@ -181,7 +181,7 @@ ${JSON.stringify(rulesResult, null, 2)}`,
     const topePoliticaAplicable =
       finalDictamen.decision === "RECHAZADO" ? null : (rulesResult.hechos.monto_recomendado as string) ?? null;
 
-    const registered = deps.dictamenRepo.register(ctx, {
+    const registered = deps.registerDecision(ctx, {
       id_solicitud: input.id_solicitud,
       dictamen: finalDictamen,
       clave_idempotencia: `auto-${input.id_solicitud}`,

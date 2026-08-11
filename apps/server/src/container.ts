@@ -19,6 +19,7 @@ import { initObservabilityRepo } from "@server/origination/repo/observability-re
 import { initPolicySearch } from "@server/origination/adapter/policy-search.js";
 import { initAnalyzeSolicitud } from "@server/origination/command/analyze-solicitud.js";
 import { initConfirmDictamen } from "@server/origination/command/confirm-dictamen.js";
+import { initRegisterDecision } from "@server/origination/command/register-decision.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const corpus: PoliticaCorpus = JSON.parse(
@@ -29,7 +30,7 @@ const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
 const eventBus = createEventBus();
 
 const solicitudRepo = initSolicitudRepo({ db });
-const dictamenRepo = initDictamenRepo({ db, corpus, eventBus });
+const dictamenRepo = initDictamenRepo({ db });
 const observabilityRepo = initObservabilityRepo({ db });
 const policySearch = initPolicySearch({ ai, corpus });
 
@@ -41,7 +42,8 @@ const getDictamenesPorSolicitud = initGetDictamenesPorSolicitud({ db });
 const getMetricas = initGetMetricas({ db });
 const getEventosPorSesion = initGetEventosPorSesion({ db });
 
-const analyzeSolicitud = initAnalyzeSolicitud({ ai, corpus, getSolicitud, policySearch, dictamenRepo });
+const registerDecision = initRegisterDecision({ corpus, dictamenRepo, eventBus });
+const analyzeSolicitud = initAnalyzeSolicitud({ ai, corpus, getSolicitud, policySearch, registerDecision });
 const confirmDictamen = initConfirmDictamen({ dictamenRepo });
 
 export const container = {
