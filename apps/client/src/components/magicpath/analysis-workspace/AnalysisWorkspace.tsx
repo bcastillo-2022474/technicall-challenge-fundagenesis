@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Bot, Check, ChevronRight, Circle, Database, FileSearch, Play, Search, Settings2, X, Zap } from 'lucide-react';
-import { SidebarNav } from './SidebarNav';
+import { SidebarNav } from '@/components/shared/sidebar-nav';
 import { FinancialSummaryCard } from './FinancialSummaryCard';
 import { PolicyCitation } from './PolicyCitation';
 import { DecisionStatusBadge } from './DecisionStatusBadge';
@@ -93,7 +93,7 @@ export const AnalysisWorkspace = () => {
   const isComplete = visibleLogs === logEntries.length;
   return <div className="min-h-screen bg-[#1A1C20] text-[#F5F5F0] lg:flex">
       <aside className="shrink-0 lg:h-screen lg:sticky lg:top-0">
-        <SidebarNav activeRoute="queue" />
+        <SidebarNav />
       </aside>
       <main className="min-w-0 flex-1 pb-28">
         <header className="border-b border-[#3A3D43] bg-[#1A1C20] px-6 py-5 lg:px-8">

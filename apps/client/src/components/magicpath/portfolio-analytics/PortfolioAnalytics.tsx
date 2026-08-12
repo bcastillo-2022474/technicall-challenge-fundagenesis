@@ -1,6 +1,6 @@
 import React from 'react';
 import { CalendarDays, ChevronDown, ArrowUpRight } from 'lucide-react';
-import { SidebarNav } from './SidebarNav';
+import { SidebarNav } from '@/components/shared/sidebar-nav';
 type DecisionKey = 'APROBADO' | 'RECHAZADO' | 'ESCALADO_A_COMITE';
 type EstadoKey = 'EN_FIRME' | 'PENDIENTE_AUTORIZACION';
 type DecisionMetric = {
@@ -129,7 +129,7 @@ const estadoBadgeClass = (estado: EstadoKey) => {
 export const PortfolioAnalytics: React.FC = () => {
   return <main className="flex min-h-screen bg-[#F5F7F8] text-[#1A1A1A]">
       <aside className="hidden h-screen shrink-0 md:block md:w-60 lg:fixed lg:inset-y-0 lg:left-0">
-        <SidebarNav activeRoute="metrics" />
+        <SidebarNav />
       </aside>
 
       <section className="min-w-0 flex-1 lg:ml-60">

@@ -7,7 +7,7 @@ import {
   MetricasCarteraSchema,
   SolicitudResumenSchema,
   SolicitudSchema,
-} from "./schemas.js";
+} from "./schemas";
 
 const c = initContract();
 
