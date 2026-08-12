@@ -66,6 +66,7 @@ export const container = {
   getEventosPorSesion,
   analyzeSolicitud,
   confirmDictamen,
+  registerDecision,
 };
 
 export type Container = typeof container;
