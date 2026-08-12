@@ -9,9 +9,9 @@ const s = initServer();
 
 export function buildRouter(container: Container) {
   return s.router(contract, {
-    listCreditRequests: async () => {
+    listCreditRequests: async ({ query }) => {
       const ctx = createContext();
-      const result = container.listSolicitudes(ctx);
+      const result = container.listSolicitudes(ctx, query.filtro);
       if (result.isErr()) return toHttp(result.error);
       return { status: 200, body: result.value };
     },
@@ -21,6 +21,13 @@ export function buildRouter(container: Container) {
       const result = container.getSolicitud(ctx, params.id);
       if (result.isErr()) return toHttp(result.error);
       return { status: 200, body: result.value.solicitud };
+    },
+
+    getSolicitudDetail: async ({ params }) => {
+      const ctx = createContext();
+      const result = container.getSolicitudDetail(ctx, params.id);
+      if (result.isErr()) return toHttp(result.error);
+      return { status: 200, body: result.value };
     },
 
     analyzeCreditRequest: async ({ params }) => {

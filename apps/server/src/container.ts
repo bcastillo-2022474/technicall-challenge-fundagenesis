@@ -7,6 +7,7 @@ import type { PoliticaCorpus } from "@origination/contract";
 import { db } from "@server/db/connection.js";
 import { createEventBus } from "@server/kernel/events.js";
 import { initGetSolicitud } from "@server/origination/query/get-solicitud.js";
+import { initGetSolicitudDetail } from "@server/origination/query/get-solicitud-detail.js";
 import { initListSolicitudes } from "@server/origination/query/list-solicitudes.js";
 import { initGetDictamen } from "@server/origination/query/get-dictamen.js";
 import { initListDictamenes } from "@server/origination/query/list-dictamenes.js";
@@ -35,6 +36,7 @@ const observabilityRepo = initObservabilityRepo({ db });
 const policySearch = initPolicySearch({ ai, corpus });
 
 const getSolicitud = initGetSolicitud({ db });
+const getSolicitudDetail = initGetSolicitudDetail({ corpus, getSolicitud });
 const listSolicitudes = initListSolicitudes({ db });
 const getDictamen = initGetDictamen({ db });
 const listDictamenes = initListDictamenes({ db });
@@ -55,6 +57,7 @@ export const container = {
   observabilityRepo,
   policySearch,
   getSolicitud,
+  getSolicitudDetail,
   listSolicitudes,
   getDictamen,
   listDictamenes,

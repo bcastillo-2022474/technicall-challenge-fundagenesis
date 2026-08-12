@@ -37,6 +37,11 @@ export const SolicitudResumenSchema = SolicitudSchema.pick({
   sector: true,
   monto_solicitado: true,
   fecha_solicitud: true,
+}).extend({
+  // Latest dictamen's estado for this request, or null if never analyzed.
+  // EN_FIRME requests are excluded upstream -- they've been dispatched and no
+  // longer belong in the queue, so this field is only ever null or PENDIENTE_AUTORIZACION.
+  estado_dictamen: z.literal("PENDIENTE_AUTORIZACION").nullable(),
 });
 export type SolicitudResumen = z.infer<typeof SolicitudResumenSchema>;
 

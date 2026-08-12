@@ -4,7 +4,9 @@ import {
   DictamenSchema,
   DictamenPersistidoSchema,
   EventoObservabilidadSchema,
+  IndicadoresSchema,
   MetricasCarteraSchema,
+  ResultadoMotorSchema,
   SolicitudResumenSchema,
   SolicitudSchema,
 } from "./schemas";
@@ -30,8 +32,11 @@ export const contract = c.router({
   listCreditRequests: {
     method: "GET",
     path: "/solicitudes",
+    query: z.object({
+      filtro: z.enum(["sin_analizar", "pendiente_autorizacion"]).optional(),
+    }),
     responses: { 200: z.array(SolicitudResumenSchema) },
-    summary: "Lists credit requests (query, read)",
+    summary: "Lists credit requests still needing attention -- excludes dispatched (EN_FIRME) requests. Optional filtro narrows by analysis state (query, read)",
   },
   getCreditRequest: {
     method: "GET",
@@ -39,6 +44,16 @@ export const contract = c.router({
     pathParams: z.object({ id: z.string().uuid() }),
     responses: { 200: SolicitudSchema, 404: ErrorSchema },
     summary: "Gets the complete detail of a credit request (query, read)",
+  },
+  getSolicitudDetail: {
+    method: "GET",
+    path: "/solicitudes/:id/detalle",
+    pathParams: z.object({ id: z.string().uuid() }),
+    responses: {
+      200: z.object({ solicitud: SolicitudSchema, indicadores: IndicadoresSchema, veredictos: ResultadoMotorSchema }),
+      404: ErrorSchema,
+    },
+    summary: "Bundled solicitud + precomputed indicators + rule verdicts, for the static detail panel before analysis runs (query)",
   },
   analyzeCreditRequest: {
     method: "POST",
