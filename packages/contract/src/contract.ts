@@ -123,6 +123,13 @@ export const contract = c.router({
     responses: { 200: z.object({ ok: z.literal(true) }) },
     summary: "Aborts an analysis stream in progress (command, real cancellation via AbortSignal)",
   },
+  getActiveAnalysis: {
+    method: "GET",
+    path: "/solicitudes/:id/analisis-activo",
+    pathParams: z.object({ id: z.string().uuid() }),
+    responses: { 200: z.object({ session_id: z.string().nullable() }) },
+    summary: "Whether a streaming analysis is currently in progress for this request, so a client that reloaded mid-stream can reconnect instead of showing an idle start state (query, in-memory registry)",
+  },
 });
 
 export type Contract = typeof contract;

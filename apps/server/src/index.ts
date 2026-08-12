@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import morgan from "morgan";
 import { createExpressEndpoints } from "@ts-rest/express";
 import { contract } from "@origination/contract";
 import { container } from "@server/container.js";
@@ -8,6 +9,7 @@ import { handleChatAnalyze } from "@server/transport/http/chat-stream.js";
 
 const app = express();
 app.use(cors());
+app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 app.use(express.json());
 
 createExpressEndpoints(contract, buildRouter(container), app);

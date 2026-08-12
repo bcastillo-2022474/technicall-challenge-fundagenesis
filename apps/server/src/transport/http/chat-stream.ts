@@ -17,7 +17,7 @@ export async function handleChatAnalyze(container: Container, req: Request, res:
   res.flushHeaders();
 
   const abortController = new AbortController();
-  registerActiveStream(session_id, abortController);
+  registerActiveStream(session_id, id_solicitud, abortController);
   const ctx = createContext({ signal: abortController.signal });
 
   function send(event: string, data: unknown) {
