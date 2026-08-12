@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, ChevronRight, FileSearch, Loader2, ScanSearch, ShieldCheck, X } from 'lucide-react';
 import { SidebarNav } from '@/components/shared/sidebar-nav';
-import { useAnalysisStream } from '@/hooks/use-analysis-stream';
+import { useAnalysisMachine } from '@/hooks/use-analysis-machine';
 import { cn } from '@/lib/utils';
 import { FinancialSummaryCard } from './FinancialSummaryCard';
 import { PolicyCitation } from './PolicyCitation';
@@ -31,7 +31,7 @@ function stepMeta(herramienta: string) {
 
 type LiveCitation = { id_politica: string; seccion: string; texto_literal: string };
 
-function extractCitations(steps: { herramienta: string; resultado: unknown }[]): LiveCitation[] {
+function extractCitations(steps: { herramienta: string; resultado?: unknown }[]): LiveCitation[] {
   const seen = new Map<string, LiveCitation>();
   for (const step of steps) {
     if (!step.herramienta.startsWith('buscar_politica')) continue;
@@ -61,7 +61,7 @@ export const AnalysisWorkspace = ({ id }: AnalysisWorkspaceProps) => {
     queryKey: ['solicitud-dictamenes', id],
     queryData: { params: { id } },
   });
-  const stream = useAnalysisStream(id, () => {
+  const machine = useAnalysisMachine(id, () => {
     queryClient.invalidateQueries({ queryKey: ['solicitud-dictamenes', id] });
   });
   const confirmMutation = tsr.confirmDecision.useMutation({
@@ -82,12 +82,28 @@ export const AnalysisWorkspace = ({ id }: AnalysisWorkspaceProps) => {
   const { solicitud, indicadores, veredictos } = detailData.body;
   const persistedDictamenes = decisionsData?.status === 200 ? decisionsData.body : [];
   const latestPersisted = persistedDictamenes[persistedDictamenes.length - 1] ?? null;
-  const liveDictamen = stream.status === 'done' ? stream.dictamen : null;
+
+  // Single machine, single status -- see use-analysis-machine.ts for the
+  // full state chart. Every render decision below reads machine.state.status
+  // directly; there is exactly one status at any instant, never two
+  // independently-tracked hook statuses that can disagree with each other.
+  const { state } = machine;
+  const isChecking = state.status === 'checking';
+  const isIdle = state.status === 'idle';
+  const isActivelyStreaming = state.status === 'live' || state.status === 'polling';
+  const isCancelling = state.status === 'cancelling';
+  const isCancelled = state.status === 'cancelled';
+  const isReconnected = state.status === 'polling';
+  const hasError = state.status === 'error';
+
+  const liveDictamen = state.status === 'done' ? state.dictamen : null;
+  const liveFinalEstado = state.status === 'done' ? state.finalEstado : null;
   const displayDictamen = liveDictamen ?? latestPersisted;
-  const displayEstado = liveDictamen ? stream.finalEstado : latestPersisted?.estado;
+  const displayEstado = liveDictamen ? liveFinalEstado : latestPersisted?.estado;
   const aplicableVeredictos = veredictos.veredictos.filter((v) => v.aplicable);
   const canConfirm = displayEstado === 'PENDIENTE_AUTORIZACION' && latestPersisted != null;
-  const liveCitations = stream.status === 'streaming' ? extractCitations(stream.steps) : [];
+  const activeSteps = state.status === 'live' || state.status === 'polling' || state.status === 'cancelling' ? state.steps : [];
+  const liveCitations = isActivelyStreaming ? extractCitations(activeSteps) : [];
   const decisionTheme = displayDictamen ? DECISION_THEME[displayDictamen.decision] : null;
 
   return (
@@ -184,13 +200,19 @@ export const AnalysisWorkspace = ({ id }: AnalysisWorkspaceProps) => {
           </section>
 
           <section aria-labelledby="analysis-log" className="space-y-5">
-            {stream.status === 'idle' && !displayDictamen && (
+            {isChecking && !displayDictamen && (
+              <div className="flex items-center justify-center gap-2 border border-[#3A3D43] bg-[#2C2F35] p-10 text-sm text-[#858A92]">
+                <Loader2 size={14} className="animate-spin" /> Verificando estado del análisis…
+              </div>
+            )}
+
+            {isIdle && !displayDictamen && (
               <div className="flex flex-col items-center justify-center gap-4 border border-[#3A3D43] bg-[#2C2F35] p-10 text-center">
                 <p className="max-w-xs text-sm text-[#B7BBC0]">
                   Ejecuta el análisis del agente para generar un dictamen basado en las políticas vigentes.
                 </p>
                 <button
-                  onClick={() => stream.start()}
+                  onClick={() => machine.start()}
                   className="inline-flex items-center gap-2 bg-[#D4850A] px-5 py-3 text-xs font-bold uppercase tracking-wide text-[#17181A] hover:bg-[#E3A02D] focus:outline-none focus:ring-2 focus:ring-[#F0B94A]"
                 >
                   Iniciar Análisis
@@ -198,22 +220,24 @@ export const AnalysisWorkspace = ({ id }: AnalysisWorkspaceProps) => {
               </div>
             )}
 
-            {stream.status === 'streaming' && (
+            {(isActivelyStreaming || isCancelling) && (
               <div className="space-y-5">
                 <div className="border border-[#3A3D43] bg-[#2C2F35]">
                   <div className="flex items-center justify-between border-b border-[#454950] px-4 py-3">
                     <h2 className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[#B7BBC0]">
-                      <Loader2 size={13} className="animate-spin text-[#D4850A]" /> Agente trabajando…
+                      <Loader2 size={13} className="animate-spin text-[#D4850A]" />
+                      {isCancelling ? 'Cancelando…' : isReconnected ? 'Análisis en curso (reconectado)…' : 'Agente trabajando…'}
                     </h2>
                     <button
-                      onClick={() => stream.cancel()}
-                      className="text-[10px] font-bold uppercase tracking-widest text-[#E27474] hover:underline"
+                      onClick={() => machine.cancel()}
+                      disabled={isCancelling}
+                      className="text-[10px] font-bold uppercase tracking-widest text-[#E27474] hover:underline disabled:cursor-not-allowed disabled:opacity-40 disabled:no-underline"
                     >
                       Cancelar
                     </button>
                   </div>
                   <ul className="divide-y divide-[#41444A]">
-                    {stream.steps.map((step, i) => {
+                    {activeSteps.map((step, i) => {
                       const meta = stepMeta(step.herramienta);
                       return (
                         <li key={i} className="animate-in fade-in slide-in-from-left-2 flex items-center gap-2 px-4 py-3 text-xs duration-300">
@@ -225,7 +249,7 @@ export const AnalysisWorkspace = ({ id }: AnalysisWorkspaceProps) => {
                     })}
                     <li className="flex items-center gap-2 px-4 py-3 text-xs text-[#858A92]">
                       <Loader2 size={12} className="shrink-0 animate-spin text-[#D4850A]" />
-                      <span>{stream.steps.length === 0 ? 'Cargando contexto de la solicitud…' : 'Evaluando siguiente paso…'}</span>
+                      <span>{activeSteps.length === 0 ? 'Cargando contexto de la solicitud…' : 'Evaluando siguiente paso…'}</span>
                     </li>
                   </ul>
                 </div>
@@ -247,19 +271,19 @@ export const AnalysisWorkspace = ({ id }: AnalysisWorkspaceProps) => {
               </div>
             )}
 
-            {stream.status === 'error' && (
+            {hasError && (
               <div className="border border-[#9B4A4A] bg-[#2C2320] p-4">
-                <p className="text-sm text-[#E27474]">Error durante el análisis: {stream.errorMessage}</p>
-                <button onClick={() => stream.reset()} className="mt-3 text-xs font-bold uppercase tracking-widest text-[#B7BBC0] hover:underline">
+                <p className="text-sm text-[#E27474]">Error durante el análisis: {state.status === 'error' ? state.message : ''}</p>
+                <button onClick={() => machine.start()} className="mt-3 text-xs font-bold uppercase tracking-widest text-[#B7BBC0] hover:underline">
                   Reintentar
                 </button>
               </div>
             )}
 
-            {stream.status === 'cancelled' && (
+            {isCancelled && (
               <div className="border border-[#4B4E55] bg-[#2C2F35] p-4">
                 <p className="text-sm text-[#B7BBC0]">Análisis cancelado.</p>
-                <button onClick={() => stream.reset()} className="mt-3 text-xs font-bold uppercase tracking-widest text-[#D4850A] hover:underline">
+                <button onClick={() => machine.start()} className="mt-3 text-xs font-bold uppercase tracking-widest text-[#D4850A] hover:underline">
                   Iniciar de nuevo
                 </button>
               </div>
@@ -315,15 +339,6 @@ export const AnalysisWorkspace = ({ id }: AnalysisWorkspaceProps) => {
                     ))}
                   </ul>
                 </div>
-
-                {stream.status !== 'streaming' && (
-                  <button
-                    onClick={() => stream.reset()}
-                    className="text-[10px] font-bold uppercase tracking-widest text-[#858A92] hover:text-[#D5D6D1] hover:underline"
-                  >
-                    Ejecutar nuevo análisis
-                  </button>
-                )}
               </div>
             )}
           </section>
@@ -332,10 +347,7 @@ export const AnalysisWorkspace = ({ id }: AnalysisWorkspaceProps) => {
 
       {canConfirm && latestPersisted && (
         <footer className="fixed inset-x-0 bottom-0 z-20 border-t border-[#4B4E55] bg-[#1A1C20]/95 px-5 py-3 backdrop-blur lg:pl-[calc(240px+2rem)]">
-          <div className="mx-auto flex max-w-[1400px] flex-col items-center justify-between gap-2 sm:flex-row">
-            <button className="text-xs font-bold uppercase tracking-wide text-[#858A92] underline-offset-4 hover:text-[#D5D6D1] hover:underline">
-              Solicitar Segunda Opinión
-            </button>
+          <div className="mx-auto flex max-w-[1400px] flex-col items-center justify-end gap-2 sm:flex-row">
             <div className="flex flex-col items-center gap-1 sm:items-end">
               <button
                 onClick={() => confirmMutation.mutate({ params: { id: latestPersisted.id_dictamen } })}

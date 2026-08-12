@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { dehydrate, HydrationBoundary, QueryClient } from "@tanstack/react-query";
 import { tsr } from "@/lib/tsr";
 import { PortfolioAnalytics } from "@/components/magicpath/portfolio-analytics/PortfolioAnalytics";
@@ -13,7 +14,9 @@ export default async function MetricasPage() {
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
-      <PortfolioAnalytics />
+      <Suspense>
+        <PortfolioAnalytics />
+      </Suspense>
     </HydrationBoundary>
   );
 }

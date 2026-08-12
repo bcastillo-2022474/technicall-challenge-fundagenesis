@@ -1,9 +1,12 @@
 'use client';
 
 import React from 'react';
-import { CalendarDays, ChevronDown, ArrowUpRight } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { SidebarNav } from '@/components/shared/sidebar-nav';
+import { useQueryParamState } from '@/hooks/use-query-param-state';
 import { tsr } from '@/lib/tsr';
+
+const PAGE_SIZE = 10;
 
 type DecisionKey = 'APROBADO' | 'RECHAZADO' | 'ESCALADO_A_COMITE';
 type EstadoKey = 'EN_FIRME' | 'PENDIENTE_AUTORIZACION';
@@ -37,6 +40,7 @@ const estadoBadgeClass = (estado: EstadoKey) => {
 };
 
 export const PortfolioAnalytics: React.FC = () => {
+  const [{ page }, setParams] = useQueryParamState({ page: 1 });
   const { data: metricsData, isPending: isMetricsPending, isError: isMetricsError } = tsr.getMetrics.useQuery({
     queryKey: ['metricas'],
   });
@@ -52,10 +56,11 @@ export const PortfolioAnalytics: React.FC = () => {
   }
 
   const metrics = metricsData.body;
-  const ultimosDictamenes = (decisionsData?.status === 200 ? decisionsData.body : [])
+  const allDictamenes = (decisionsData?.status === 200 ? decisionsData.body : [])
     .slice()
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, 10);
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const totalPages = Math.max(1, Math.ceil(allDictamenes.length / PAGE_SIZE));
+  const ultimosDictamenes = allDictamenes.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const solicitudesPorDecision = metrics.solicitudes_por_decision.map((d) => ({
     key: d.decision as DecisionKey,
@@ -266,13 +271,14 @@ export const PortfolioAnalytics: React.FC = () => {
                   <span>GET /dictamenes</span>
                 </p>
                 <h2 id="decisions-heading" className="mt-1 text-base font-bold">
-                  <span>Ultimos Dictamenes Registrados</span>
+                  <span>Últimos Dictámenes Registrados</span>
                 </h2>
               </div>
-              <button className="flex items-center gap-1 text-xs font-semibold text-[#0F766E] hover:underline" type="button">
-                <span>Ver registro completo</span>
-                <ArrowUpRight size={13} aria-hidden="true" />
-              </button>
+              <p className="font-mono text-xs text-[#68777D]">
+                {allDictamenes.length
+                  ? `${(page - 1) * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE, allDictamenes.length)} de ${allDictamenes.length}`
+                  : '0 dictámenes'}
+              </p>
             </div>
             <div className="overflow-x-auto">
               <div className="min-w-[1040px]">
@@ -332,6 +338,29 @@ export const PortfolioAnalytics: React.FC = () => {
                 </table>
               </div>
             </div>
+            {allDictamenes.length > 0 && (
+              <div className="flex items-center justify-end gap-2 border-t border-[#CBD3D6] px-5 py-3">
+                <span className="mr-3 font-mono text-xs text-[#68777D]">
+                  Página {page} de {totalPages}
+                </span>
+                <button
+                  aria-label="Página anterior"
+                  onClick={() => setParams({ page: Math.max(1, page - 1) })}
+                  className="border border-[#CBD3D6] p-2 text-[#68777D] hover:border-[#0F766E] hover:text-[#0F766E] disabled:opacity-40"
+                  disabled={page === 1}
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  aria-label="Página siguiente"
+                  onClick={() => setParams({ page: Math.min(totalPages, page + 1) })}
+                  className="border border-[#CBD3D6] p-2 text-[#68777D] hover:border-[#0F766E] hover:text-[#0F766E] disabled:opacity-40"
+                  disabled={page === totalPages}
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            )}
           </section>
         </div>
       </section>

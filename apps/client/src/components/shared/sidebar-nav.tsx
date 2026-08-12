@@ -2,15 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, FileText, BarChart3 } from "lucide-react";
+import { LayoutDashboard, BarChart3 } from "lucide-react";
 
 const navItems = [
-  { href: "/", label: "Cola de Solicitudes", icon: LayoutDashboard, match: (path: string) => path === "/" },
   {
     href: "/",
-    label: "Análisis Activo",
-    icon: FileText,
-    match: (path: string) => path.startsWith("/solicitudes/"),
+    label: "Cola de Solicitudes",
+    icon: LayoutDashboard,
+    match: (path: string) => path === "/" || path.startsWith("/solicitudes/"),
   },
   { href: "/metricas", label: "Métricas de Portafolio", icon: BarChart3, match: (path: string) => path === "/metricas" },
 ] as const;
