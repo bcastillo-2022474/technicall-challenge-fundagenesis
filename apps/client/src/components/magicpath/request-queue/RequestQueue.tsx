@@ -1,22 +1,36 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
 import { Search, ChevronLeft, ChevronRight } from "lucide-react";
 import { SidebarNav } from "@/components/shared/sidebar-nav";
+import { useQueryParamState } from "@/hooks/use-query-param-state";
 import { DecisionStatusBadge } from "./DecisionStatusBadge";
 import { tsr } from "@/lib/tsr";
 import type { SolicitudResumen } from "@origination/contract";
 
 const SECTORS = ["Todos", "comercio", "manufactura", "servicios", "agropecuario", "transporte", "construccion", "otros"] as const;
+const LANES = [
+  { value: "", label: "Todas" },
+  { value: "sin_analizar", label: "Sin analizar" },
+  { value: "pendiente_autorizacion", label: "Analizadas" },
+] as const;
 const PAGE_SIZE = 10;
 
 export function RequestQueue() {
-  const [query, setQuery] = useState("");
-  const [sector, setSector] = useState<(typeof SECTORS)[number]>("Todos");
-  const [page, setPage] = useState(1);
+  const [{ q: query, sector: rawSector, filtro, page }, setParams] = useQueryParamState({
+    q: "",
+    sector: "Todos",
+    filtro: "",
+    page: 1,
+  });
+  const sector = (SECTORS as readonly string[]).includes(rawSector) ? (rawSector as (typeof SECTORS)[number]) : "Todos";
+  const lane = (LANES as readonly { value: string }[]).some((l) => l.value === filtro) ? filtro : "";
 
-  const { data, isPending, isError } = tsr.listCreditRequests.useQuery({ queryKey: ["solicitudes"] });
+  const { data, isPending, isError } = tsr.listCreditRequests.useQuery({
+    queryKey: ["solicitudes", lane],
+    queryData: { query: { filtro: lane === "" ? undefined : (lane as "sin_analizar" | "pendiente_autorizacion") } },
+  });
 
   const solicitudes: SolicitudResumen[] = data?.status === 200 ? data.body : [];
 
@@ -49,16 +63,29 @@ export function RequestQueue() {
               <span className="sr-only">Buscar solicitudes</span>
               <input
                 value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setPage(1);
-                }}
+                onChange={(event) => setParams({ q: event.target.value, page: 1 })}
                 placeholder="Buscar por empresa o ID…"
                 className="w-full bg-transparent font-mono text-xs text-[#F5F5F0] outline-none placeholder:text-[#737A82]"
               />
             </label>
           </div>
         </header>
+
+        <div className="border-b border-[#373A40] bg-[#202328] px-6 md:px-10">
+          <div className="flex gap-1">
+            {LANES.map((item) => (
+              <button
+                key={item.value}
+                onClick={() => setParams({ filtro: item.value, page: 1 })}
+                className={`border-b-2 px-4 py-3 font-mono text-[11px] uppercase tracking-[0.1em] transition-colors ${
+                  lane === item.value ? "border-[#D4850A] text-[#F5F5F0]" : "border-transparent text-[#858C94] hover:text-[#D5D6D1]"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div className="border-b border-[#373A40] bg-[#202328] px-6 py-4 md:px-10">
           <div className="flex items-center gap-3">
@@ -67,10 +94,7 @@ export function RequestQueue() {
               {SECTORS.map((item) => (
                 <button
                   key={item}
-                  onClick={() => {
-                    setSector(item);
-                    setPage(1);
-                  }}
+                  onClick={() => setParams({ sector: item, page: 1 })}
                   className={`border px-3 py-1.5 font-mono text-[11px] transition-colors ${
                     sector === item
                       ? "border-[#D4850A] bg-[#D4850A] text-[#17191C]"
@@ -93,6 +117,7 @@ export function RequestQueue() {
                 <table className="w-full table-fixed border-collapse">
                   <caption className="sr-only">Solicitudes de crédito en cola de análisis</caption>
                   <colgroup>
+                    <col className="w-[36px]" />
                     <col className="w-[165px]" />
                     <col className="w-[260px]" />
                     <col className="w-[130px]" />
@@ -102,9 +127,9 @@ export function RequestQueue() {
                   </colgroup>
                   <thead className="sticky top-0 bg-[#2C2F35]">
                     <tr>
-                      {["ID SOLICITUD", "EMPRESA", "SECTOR", "MONTO SOLICITADO (Q)", "FECHA", ""].map((heading) => (
+                      {["", "ID SOLICITUD", "EMPRESA", "SECTOR", "MONTO SOLICITADO (Q)", "FECHA", ""].map((heading, i) => (
                         <th
-                          key={heading}
+                          key={i}
                           className="border-b border-[#4A4E55] px-4 py-3 text-left font-mono text-[10px] font-medium tracking-[0.13em] text-[#A8ADB2]"
                         >
                           {heading}
@@ -115,6 +140,15 @@ export function RequestQueue() {
                   <tbody>
                     {pageRows.map((request) => (
                       <tr key={request.id_solicitud} className="group transition-colors hover:bg-[#2B2F34]">
+                        <td className="border-b border-[#373A40] px-4 py-4">
+                          <span
+                            className={`block h-2.5 w-2.5 rounded-sm ${
+                              request.estado_dictamen === "PENDIENTE_AUTORIZACION" ? "bg-[#D4850A]" : "bg-[#4A4E55]"
+                            }`}
+                            title={request.estado_dictamen === "PENDIENTE_AUTORIZACION" ? "Analizada, pendiente de confirmación" : "Sin analizar"}
+                            aria-label={request.estado_dictamen === "PENDIENTE_AUTORIZACION" ? "Analizada, pendiente de confirmación" : "Sin analizar"}
+                          />
+                        </td>
                         <td className="border-b border-[#373A40] px-4 py-4 font-mono text-xs text-[#D9DAD5]">
                           {request.id_solicitud.slice(0, 8)}
                         </td>
@@ -148,7 +182,7 @@ export function RequestQueue() {
                   </span>
                   <button
                     aria-label="Página anterior"
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    onClick={() => setParams({ page: Math.max(1, page - 1) })}
                     className="border border-[#454950] p-2 text-[#A8ADB2] hover:border-[#D4850A] hover:text-[#D4850A] disabled:opacity-40"
                     disabled={page === 1}
                   >
@@ -156,7 +190,7 @@ export function RequestQueue() {
                   </button>
                   <button
                     aria-label="Página siguiente"
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    onClick={() => setParams({ page: Math.min(totalPages, page + 1) })}
                     className="border border-[#454950] p-2 text-[#A8ADB2] hover:border-[#D4850A] hover:text-[#D4850A] disabled:opacity-40"
                     disabled={page === totalPages}
                   >
